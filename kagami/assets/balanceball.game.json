@@ -1,0 +1,14 @@
+{
+    "id": "dev.balanceball.physicslab",
+    "title": "BalanceBall Physics Lab",
+    "program": "balanceball-lab",
+    "version": "0.1.0",
+    "roots": ["lab"],
+    "start": "lab",
+    "actions": [
+        {"name": "roll", "kind": "axis", "bindings": ["key_axis:s,w"]},
+        {"name": "yaw", "kind": "axis", "bindings": ["key_axis:a,d"]},
+        {"name": "form", "kind": "button", "bindings": ["key:f"]},
+        {"name": "restart", "kind": "button", "bindings": ["key:r"]}
+    ]
+}

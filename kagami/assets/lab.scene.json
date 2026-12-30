@@ -1,0 +1,101 @@
+{
+  "schema_version": 32,
+  "resources": {
+    "Camera": {"position": [0, 4.5, 8], "rotation": [-0.22, 0, 0, 0.9755]},
+    "Environment": {"mode": "Atmosphere"}
+  },
+  "entities": [
+    {
+      "id": 1,
+      "components": {
+        "Name": {"value": "roller"},
+        "Transform": {"position": [0, 0.53, 2]},
+        "Model": {"asset": "6f8ff703-ea5e-496f-9471-67200f3dd5ab"},
+        "RigidBody": {"shape": "Collider", "collider": "898929cb-0451-8742-bc42-7a1ea9ee9265", "density": 12, "friction": 1.35, "reportContacts": 1, "linearDamping": 0.21, "angularDamping": 0.45, "sweep": "Linear"},
+        "Script": {"name": "9915ef64-e936-49e9-a790-5476679ffd61"},
+        "ScriptState": {}
+      }
+    },
+    {
+      "id": 2,
+      "components": {
+        "Name": {"value": "camera"},
+        "Transform": {"position": [0, 4.5, 8]},
+        "VirtualCamera": {"priority": 1, "verticalFov": 0.86, "ev100": 13.2},
+        "CameraRig": {"target": 1, "kind": "Orbit", "lookOffset": [0, 0.8, 0], "positionHalfLife": 0.13, "yaw": 0, "pitch": 0.42, "distance": 7.2, "radius": 0.2}
+      }
+    },
+    {
+      "id": 3,
+      "components": {
+        "Name": {"value": "start platform"},
+        "Transform": {"position": [0, -0.25, 1], "scale": [10, 0.5, 10]},
+        "Model": {"asset": "a55cb9e3-0538-4071-8fb1-dc5d18fc9a33"},
+        "RigidBody": {"motion": "Static", "halfExtents": [5.0, 0.25, 5.0], "friction": 1.25}
+      }
+    },
+    {
+      "id": 4,
+      "components": {
+        "Name": {"value": "long slope"},
+        "Transform": {"position": [0, 1.3985602078925505, -7.755865991339353], "scale": [7, 0.5, 8], "rotation": [0.20791169081775934, 0, 0, 0.9781476007338057]},
+        "Model": {"asset": "a55cb9e3-0538-4071-8fb1-dc5d18fc9a33"},
+        "RigidBody": {"motion": "Static", "halfExtents": [3.5, 0.25, 4.0], "friction": 1.25}
+      }
+    },
+    {
+      "id": 5,
+      "components": {
+        "Name": {"value": "summit"},
+        "Transform": {"position": [0, 3.0038931446064017, -14.108363661140807], "scale": [7, 0.5, 5.6]},
+        "Model": {"asset": "a55cb9e3-0538-4071-8fb1-dc5d18fc9a33"},
+        "RigidBody": {"motion": "Static", "halfExtents": [3.5, 0.25, 2.8], "friction": 1.25}
+      }
+    },
+    {
+      "id": 6,
+      "components": {
+        "Name": {"value": "wall side"},
+        "Transform": {"position": [3.6, 0.7, 2.2], "scale": [0.35, 1.4, 4]},
+        "Model": {"asset": "a55cb9e3-0538-4071-8fb1-dc5d18fc9a33"},
+        "RigidBody": {"motion": "Static", "halfExtents": [0.175, 0.7, 2.0], "friction": 1.25}
+      }
+    },
+    {
+      "id": 7,
+      "components": {
+        "Name": {"value": "wall return"},
+        "Transform": {"position": [2.65, 0.7, 0.37], "scale": [1.55, 1.4, 0.35]},
+        "Model": {"asset": "a55cb9e3-0538-4071-8fb1-dc5d18fc9a33"},
+        "RigidBody": {"motion": "Static", "halfExtents": [0.775, 0.7, 0.175], "friction": 1.25}
+      }
+    },
+    {
+      "id": 8,
+      "components": {
+        "Name": {"value": "cube-form"},
+        "Transform": {"position": [60, -30, 0]},
+        "Model": {"asset": "9048cc54-320a-4cd7-ab46-fd3c5ee2dc9b"},
+        "RigidBody": {"motion": "Static", "shape": "Box", "density": 8, "friction": 0.95, "groups": 0, "collidesWith": 0}
+      }
+    },
+    {
+      "id": 9,
+      "components": {
+        "Name": {"value": "roller-form"},
+        "Transform": {"position": [63, -30, 0]},
+        "Model": {"asset": "6f8ff703-ea5e-496f-9471-67200f3dd5ab"},
+        "RigidBody": {"motion": "Static", "shape": "Collider", "collider": "898929cb-0451-8742-bc42-7a1ea9ee9265", "density": 12, "friction": 1.35, "groups": 0, "collidesWith": 0}
+      }
+    },
+    {
+      "id": 10,
+      "components": {
+        "Name": {"value": "practice ramp"},
+        "Transform": {"position": [-3.7, 0.14, 2.2], "rotation": [0.08715574274765817, 0, 0, 0.9961946980917455], "scale": [1.8, 0.27, 3.1]},
+        "Model": {"asset": "a55cb9e3-0538-4071-8fb1-dc5d18fc9a33"},
+        "RigidBody": {"motion": "Static", "halfExtents": [0.9, 0.135, 1.55], "friction": 1.25}
+      }
+    }
+  ]
+}

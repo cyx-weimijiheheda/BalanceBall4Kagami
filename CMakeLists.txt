@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+cmake_minimum_required(VERSION 3.30)
+project(BalanceBallLab LANGUAGES CXX)
+
+set(BALANCEBALL_KAGAMI_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../Kagami-balanceball" CACHE PATH
+    "Kagami source checkout used to build the lab")
+set(kagami_revision bb8448e70454794832a1e17bff791534657f5bb9)
+find_package(Git REQUIRED)
+execute_process(
+    COMMAND "${GIT_EXECUTABLE}" -C "${BALANCEBALL_KAGAMI_SOURCE}" rev-parse HEAD
+    RESULT_VARIABLE kagami_git_status
+    OUTPUT_VARIABLE kagami_head
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET)
+if(NOT kagami_git_status STREQUAL "0" OR NOT kagami_head STREQUAL kagami_revision)
+    message(FATAL_ERROR
+        "Set BALANCEBALL_KAGAMI_SOURCE to a Kagami checkout at ${kagami_revision}.")
+endif()
+
+set(KAGAMI_BUILD_TESTS OFF CACHE BOOL "Build Kagami's own tests")
+add_subdirectory("${BALANCEBALL_KAGAMI_SOURCE}" kagami-engine EXCLUDE_FROM_ALL)
+
+set(lab_source "${CMAKE_CURRENT_SOURCE_DIR}/kagami/assets")
+set(lab_assets "${CMAKE_CURRENT_BINARY_DIR}/assets")
+set(lab_game "${lab_source}/balanceball.game.json")
+add_custom_target(balanceball_assets
+    COMMAND kagami_cook --source "${lab_source}" --out "${lab_assets}"
+    DEPENDS kagami_cook
+    VERBATIM)
+add_custom_target(balanceball DEPENDS balanceball_assets kagami_player)
+add_custom_target(balanceball_play
+    COMMAND kagami_player --game "${lab_game}" --assets "${lab_assets}" --windowed
+    DEPENDS balanceball
+    USES_TERMINAL
+    VERBATIM)
+
+enable_testing()
+add_executable(balanceball_lab_test kagami/tests/lab.cpp)
+kagami_configure_target(balanceball_lab_test)
+target_link_libraries(balanceball_lab_test PRIVATE kagami::runtime)
+add_dependencies(balanceball_lab_test balanceball_assets)
+add_dependencies(balanceball balanceball_lab_test)
+add_test(NAME balanceball.lab COMMAND balanceball_lab_test "${lab_assets}")
