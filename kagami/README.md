@@ -1,4 +1,30 @@
-# BalanceBall 多面体物理实验场
+# BalanceBall · 空中航路
+
+## 三关 Demo
+
+在游戏仓库根目录启动主菜单。
+
+```sh
+cmake --preset lab -DCMAKE_CXX_COMPILER=clang++
+cmake --build --preset lab
+cmake --build build/lab --target balanceball_play_campaign
+```
+
+- **赤岩渡口** · 开启继电器、越过石桥，再沿坡道到达出口。
+- **潮汐泵站** · 绕过推杆，在两处青色台发射过沟，再爬上泵站出口。
+- **盐场信标** · 穿越窄桥、换成立方体开启铜闸、弹射过沟并从高台返回回收槽。
+
+菜单可直接选关。通关前两关后按 E 可进入下一关。游戏中按 Esc 打开暂停菜单，可继续、调整画质、渲染比例和垂直同步，或返回选关。
+
+### 场景贴图
+
+关卡资产使用原创石材、铜锈、钢面、盐水和球体涂层贴图。贴图源位于 `kagami/textures`，分为颜色、法线和粗糙度/金属度。构建借助 Python 3 在构建目录生成 glTF 渲染网格，再由 Kagami cooker 烘焙。静态面的 UV 按表面实际尺寸平铺；舞台装饰、实体碰撞和机关变换由场景数据提供。
+
+同一朝向和位置的轴对齐共面矩形会在生成网格时切掉重复面积，构建再检查剩余面片的交集。贴图重复使用整个周期，保留不同几何面的常规 UV 平铺。
+
+运行 `ctest --test-dir build/lab --output-on-failure` 可验证实验场及三关的完整通关输入、回放和后续关卡请求。
+
+## 多面体物理实验场
 
 实验场由 Kagami 的通用 Player 加载。它包含原创多面体、平地、练习缓坡、墙角和一条 24°、长 8 米的坡道。操控每个固定 tick 读取 Kagami 的动作输入。
 
@@ -13,9 +39,9 @@
 
 ## Linux 构建和试玩
 
-需要 CMake 3.30 或更新版本、Ninja、C++23 编译器，以及 Kagami 的 Wayland 构建依赖。窗口试玩需要支持 Kagami Vulkan 特性的 GPU 和正在运行的 Wayland 会话。
+需要 CMake 3.30 或更新版本、Ninja、Python 3、C++23 编译器，以及 Kagami 的 Wayland 构建依赖。窗口试玩需要支持 Kagami Vulkan 特性的 GPU 和正在运行的 Wayland 会话。
 
-引擎固定在 `bb8448e70454794832a1e17bff791534657f5bb9`。默认使用同级的 `Kagami-balanceball` checkout。本地引擎分支 `feat/script-dynamic-body-controls` 包含该提交。以下命令从游戏仓库根目录运行。
+引擎固定在 `64ae253b586b34c1869b4ed6ac2605c5d0dc7a07`。默认使用同级的 `Kagami-balanceball` checkout。本地引擎分支 `feat/script-dynamic-body-controls` 包含该提交。以下命令从游戏仓库根目录运行。
 
 ```sh
 cmake --preset lab -DCMAKE_CXX_COMPILER=clang++

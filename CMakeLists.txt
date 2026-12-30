@@ -4,8 +4,9 @@ project(BalanceBallLab LANGUAGES CXX)
 
 set(BALANCEBALL_KAGAMI_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../Kagami-balanceball" CACHE PATH
     "Kagami source checkout used to build the lab")
-set(kagami_revision bb8448e70454794832a1e17bff791534657f5bb9)
+set(kagami_revision 64ae253b586b34c1869b4ed6ac2605c5d0dc7a07)
 find_package(Git REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
 execute_process(
     COMMAND "${GIT_EXECUTABLE}" -C "${BALANCEBALL_KAGAMI_SOURCE}" rev-parse HEAD
     RESULT_VARIABLE kagami_git_status
@@ -23,8 +24,11 @@ add_subdirectory("${BALANCEBALL_KAGAMI_SOURCE}" kagami-engine EXCLUDE_FROM_ALL)
 set(lab_source "${CMAKE_CURRENT_SOURCE_DIR}/kagami/assets")
 set(lab_assets "${CMAKE_CURRENT_BINARY_DIR}/assets")
 set(lab_game "${lab_source}/balanceball.game.json")
+set(staged_source "${CMAKE_CURRENT_BINARY_DIR}/textured-sources")
 add_custom_target(balanceball_assets
-    COMMAND kagami_cook --source "${lab_source}" --out "${lab_assets}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/kagami/tools/stage_assets.py"
+            "${lab_source}" "${staged_source}" "${CMAKE_CURRENT_SOURCE_DIR}/kagami/textures"
+    COMMAND kagami_cook --source "${staged_source}" --out "${lab_assets}"
             --search-path "${BALANCEBALL_KAGAMI_SOURCE}/assets/fonts"
     DEPENDS kagami_cook
     VERBATIM)
@@ -42,6 +46,13 @@ add_custom_target(balanceball_play_level3
     USES_TERMINAL
     VERBATIM)
 
+add_custom_target(balanceball_play_campaign
+    COMMAND kagami_player --game "${lab_source}/campaign/campaign.game.json"
+            --assets "${lab_assets}" --windowed --locale zh
+    DEPENDS balanceball
+    USES_TERMINAL
+    VERBATIM)
+
 enable_testing()
 add_executable(balanceball_lab_test kagami/tests/lab.cpp)
 kagami_configure_target(balanceball_lab_test)
@@ -49,4 +60,6 @@ target_link_libraries(balanceball_lab_test PRIVATE kagami::runtime)
 add_dependencies(balanceball_lab_test balanceball_assets)
 add_dependencies(balanceball balanceball_lab_test)
 add_test(NAME balanceball.lab COMMAND balanceball_lab_test "${lab_assets}")
+add_test(NAME balanceball.level1 COMMAND balanceball_lab_test "${lab_assets}" level1)
+add_test(NAME balanceball.level2 COMMAND balanceball_lab_test "${lab_assets}" level2)
 add_test(NAME balanceball.level3 COMMAND balanceball_lab_test "${lab_assets}" level3)

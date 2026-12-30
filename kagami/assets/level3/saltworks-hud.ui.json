@@ -32,7 +32,7 @@
             "id": "title",
             "textSize": 26,
             "textColor": "#FFCC80",
-            "textKey": "title"
+            "text": "BalanceBall"
           },
           {
             "kind": "box",
@@ -42,6 +42,27 @@
               "gap": 10
             },
             "children": [
+              {
+                "kind": "text",
+                "id": "level label",
+                "text": "关卡",
+                "textSize": 16,
+                "textColor": "#F1F1E9"
+              },
+              {
+                "kind": "text",
+                "id": "level number",
+                "text": "1",
+                "textSize": 16,
+                "textColor": "#FFCC80"
+              },
+              {
+                "kind": "text",
+                "id": "split",
+                "text": "·",
+                "textSize": 16,
+                "textColor": "#F1F1E9"
+              },
               {
                 "kind": "text",
                 "id": "label",
@@ -59,7 +80,13 @@
               {
                 "kind": "text",
                 "id": "total",
-                "text": "/ 6",
+                "text": "/",
+                "textSize": 16,
+                "textColor": "#ECF4EB"
+              },
+              {
+                "kind": "text",
+                "id": "total stages",
                 "textSize": 16,
                 "textColor": "#ECF4EB"
               },
@@ -89,23 +116,44 @@
           {
             "kind": "text",
             "id": "hint",
-            "text": "W/S 翻滚   A/D 转向   F 换形   E 操作   Space 发射   Shift 刹车   V 全景   R 重开",
+            "text": "W/S 翻滚   A/D 转向   F 换形   E 操作   Space 发射   Shift 刹车   V 全景   R 重开   Esc 菜单",
             "textSize": 15,
             "textColor": "#ECF4EB"
           },
           {
             "kind": "text",
-            "id": "route",
-            "text": "橙色继电器 → 铜闸与窄桥 → 青色弹射台 → 高台信标 → 下行回收槽",
+            "id": "level 3 route",
+            "text": "盐场信标 · 继电器、压力开关、弹射平台与信标",
             "textSize": 15,
             "textColor": "#ACD9DB"
           },
           {
             "kind": "text",
             "id": "complete",
-            "text": "通关 · 回收槽已确认信标",
+            "text": "关卡完成",
             "textSize": 23,
             "textColor": "#A0E7A0"
+          },
+          {
+            "kind": "text",
+            "id": "level 1 route",
+            "text": "赤岩渡口 · 在橙色继电器按 E，沿石桥到达出口",
+            "textSize": 15,
+            "textColor": "#A9DDD7"
+          },
+          {
+            "kind": "text",
+            "id": "level 2 route",
+            "text": "潮汐泵站 · 多面体可在两个青色平台弹射过沟",
+            "textSize": 15,
+            "textColor": "#A9DDD7"
+          },
+          {
+            "kind": "text",
+            "id": "next help",
+            "text": "按 E 进入下一关",
+            "textSize": 16,
+            "textColor": "#FFCC80"
           }
         ]
       }
@@ -132,11 +180,53 @@
       "source": "luau",
       "entity": "roller",
       "key": "6"
+    },
+    {
+      "node": "level number",
+      "property": "text",
+      "source": "luau",
+      "entity": "guide",
+      "key": "1"
+    },
+    {
+      "node": "level 1 route",
+      "property": "shown",
+      "source": "luau",
+      "entity": "guide",
+      "key": "2"
+    },
+    {
+      "node": "level 2 route",
+      "property": "shown",
+      "source": "luau",
+      "entity": "guide",
+      "key": "3"
+    },
+    {
+      "node": "level 3 route",
+      "property": "shown",
+      "source": "luau",
+      "entity": "guide",
+      "key": "4"
+    },
+    {
+      "node": "next help",
+      "property": "shown",
+      "source": "luau",
+      "entity": "guide",
+      "key": "6"
+    },
+    {
+      "node": "total stages",
+      "property": "text",
+      "source": "luau",
+      "entity": "guide",
+      "key": "5"
     }
   ],
   "locales": {
     "zh": {
-      "title": "03  盐场信标"
+      "title": "空中航路"
     }
   }
 }

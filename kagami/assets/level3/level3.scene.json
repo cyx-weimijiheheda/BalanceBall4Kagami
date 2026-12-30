@@ -168,6 +168,8 @@
     {"id": 164, "components": {"Name": {"value": "terrace seam"}, "Transform": {"position": [18, -7.4, -142], "scale": [8.5, 0.32, 12]}, "Model": {"asset": "f65ec9d9-5370-52aa-b118-8b8d39aa3281"}}},
     {"id": 165, "components": {"Name": {"value": "salt terrace"}, "Transform": {"position": [18, -11.35, -158], "scale": [11, 6, 15]}, "Model": {"asset": "44d96b7f-1616-5b54-8791-35d2569c6999"}}},
     {"id": 166, "components": {"Name": {"value": "terrace seam"}, "Transform": {"position": [18, -8.25, -158], "scale": [8.5, 0.32, 12]}, "Model": {"asset": "f65ec9d9-5370-52aa-b118-8b8d39aa3281"}}},
-    {"id": 167, "components": {"Name": {"value": "overview"}, "Transform": {"position": [110, 103, 10], "rotation": [-0.2753631415374549, 0.41951560904365104, 0.13521428634153926, 0.8543412028109766]}, "VirtualCamera": {"priority": 2, "active": 0, "verticalFov": 0.89, "ev100": 13.55}}}
+    {"id": 167, "components": {"Name": {"value": "overview"}, "Transform": {"position": [110, 103, 10], "rotation": [-0.2753631415374549, 0.41951560904365104, 0.13521428634153926, 0.8543412028109766]}, "VirtualCamera": {"priority": 2, "active": 0, "verticalFov": 0.89, "ev100": 13.55}}},
+    {"id": 168, "components": {"Name": {"value": "guide"}, "ScriptState": {"values": [3, 0, 0, 1, 6, 0, 0, 0]}, "Script": {"name": "ae884d96-b5d9-425a-9d72-d6adc5e80301"}}},
+    {"id": 169, "components": {"Name": {"value": "distant brine"}, "Transform": {"position": [0, -24, -77], "scale": [510, 0.3, 520]}, "Model": {"asset": "ae884d96-b5d9-425a-9d72-d6adc5e80402"}}}
   ]
 }

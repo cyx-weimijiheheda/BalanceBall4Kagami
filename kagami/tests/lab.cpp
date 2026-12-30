@@ -84,6 +84,11 @@ public:
 
     [[nodiscard]] bool requestsRestart() const { return world_.levelRequest().has_value(); }
 
+    [[nodiscard]] bool requests(kagami::Guid level) const {
+        const auto request = world_.levelRequest();
+        return request && request->scene == level;
+    }
+
     void verifyReplay() {
         const auto replayed =
             check(World::replay(start_, world_.journal(), hashes_.size(), nullptr, &library_));
@@ -223,6 +228,54 @@ void verifySlope(kagami::runtime::Registry scene, SimulationLibrary& library, bo
         fail("The roller did not reach the summit within the simulation limit");
     }
 }
+void verifyCourse(const kagami::runtime::Registry& scene, SimulationLibrary& library, bool second) {
+    Run run(scene, library);
+    std::uint64_t lastButtons = 0;
+    const double gate = second ? -22.0 : -18.0;
+    for (int tick = 0; tick < 60 * 105; ++tick) {
+        const auto [x, y, z] = run.transform().position;
+        const int stage = static_cast<int>(run.state(3));
+        if (run.state(5) != 0) {
+            if (run.state(4) != 0) {
+                fail("The continuous course respawned before completing");
+            }
+            run.verifyReplay();
+            run.tick({.held = 4, .pressed = 4});
+            const auto next = kagami::parseGuid(second ? "cc217505-cbae-4aaf-875a-52097cc4cc86"
+                                                       : "ae884d96-b5d9-425a-9d72-d6adc5e80002");
+            if (!run.requests(*next)) {
+                fail("The finish did not request its next chapter");
+            }
+            std::cout << "Level " << (second ? 2 : 1) << " completed in " << tick
+                      << " ticks without a fall; journal replay and next level passed\n";
+            return;
+        }
+        ActionState input;
+        if (tick >= 30) {
+            input.axes[0] = 1;
+            const double desired = std::clamp(x * .27, -.42, .42);
+            const double error = std::remainder(desired - run.heading(), 2 * std::numbers::pi);
+            input.axes[1] = static_cast<float>(std::clamp(-error * 6, -1.0, 1.0));
+            if (tick % 2 == 0) {
+                if (stage == 0 && z < gate + 1.7 && z > gate - 2.5) {
+                    input.held = 4;
+                } else if (second && ((stage == 1 && z < -44.15 && z > -45.9) ||
+                                      (stage == 3 && z < -69.2 && z > -70.9))) {
+                    input.held = 8;
+                }
+            }
+        }
+        input.pressed = input.held & ~lastButtons;
+        input.released = lastButtons & ~input.held;
+        lastButtons = input.held;
+        run.tick(input);
+    }
+    const auto [x, y, z] = run.transform().position;
+    std::cerr << "Course " << (second ? 2 : 1) << " stopped at stage " << run.state(3) << " (" << x
+              << ", " << y << ", " << z << "), falls " << run.state(4) << '\n';
+    fail("The complete input route did not reach the course finish");
+}
+
 void verifyLevel3(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
     Run run(scene, library);
     int observedStage = 0;
@@ -318,11 +371,27 @@ void verifyLevel3Gates(kagami::runtime::Registry scene, SimulationLibrary& libra
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "level3")) {
-        fail("usage: balanceball_lab_test COOKED_ASSETS [level3]");
+    if (argc < 2 || argc > 3) {
+        fail("usage: balanceball_lab_test COOKED_ASSETS [level1|level2|level3]");
     }
     auto library = check(SimulationLibrary::open(argv[1]));
     if (argc == 3) {
+        const std::string_view choice = argv[2];
+        if (choice == "level1" || choice == "level2") {
+            const bool second = choice == "level2";
+            const auto level = kagami::parseGuid(second ? "ae884d96-b5d9-425a-9d72-d6adc5e80002"
+                                                        : "ae884d96-b5d9-425a-9d72-d6adc5e80001");
+            const auto assets = check(kagami::runtime::AssetLibrary::open(argv[1]));
+            const auto* entry = assets.manifest().findByName(choice);
+            if (entry == nullptr || entry->guid != *level) {
+                fail("The selected menu name did not resolve to the intended scene");
+            }
+            verifyCourse(*check(library.prefab(*level)), library, second);
+            return 0;
+        }
+        if (choice != "level3") {
+            fail("Unknown level test");
+        }
         const auto level = kagami::parseGuid("cc217505-cbae-4aaf-875a-52097cc4cc86");
         const auto assets = check(kagami::runtime::AssetLibrary::open(argv[1]));
         const auto* start = assets.manifest().findByName("level3");

@@ -1,0 +1,470 @@
+{
+  "defaultLocale": "zh",
+  "locales": {
+    "zh": {
+      "quality.low": "画质 · 低",
+      "quality.medium": "画质 · 中",
+      "quality.high": "画质 · 高",
+      "quality.ultra": "画质 · 极高",
+      "render_scale.auto": "自动渲染比例",
+      "load.failed": "无法加载关卡",
+      "vsync": "垂直同步"
+    }
+  },
+  "root": {
+    "kind": "box",
+    "id": "root",
+    "style": {
+      "direction": "column",
+      "mainAlign": "center",
+      "crossAlign": "start",
+      "padding": 44
+    },
+    "paint": {
+      "fill": "#0A171B35"
+    },
+    "children": [
+      {
+        "kind": "box",
+        "id": "title",
+        "style": {
+          "direction": "column",
+          "gap": 10,
+          "padding": 24,
+          "crossAlign": "start"
+        },
+        "paint": {
+          "fill": "#152329EB",
+          "border": "#78928F",
+          "radius": 8
+        },
+        "children": [
+          {
+            "kind": "text",
+            "id": "title.heading",
+            "text": "BalanceBall · 空中航路",
+            "textSize": 31,
+            "textColor": "#FFD092"
+          },
+          {
+            "kind": "text",
+            "id": "title.subtitle",
+            "text": "选择关卡",
+            "textSize": 17,
+            "textColor": "#A9DDD7"
+          },
+          {
+            "kind": "button",
+            "id": "title.continue",
+            "text": "继续上次游戏",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "title.new",
+            "text": "01  赤岩渡口",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#A55728",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "select-2",
+            "text": "02  潮汐泵站",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "select-3",
+            "text": "03  盐场信标",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "title.settings",
+            "text": "设置",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "title.quit",
+            "text": "退出",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          }
+        ]
+      },
+      {
+        "kind": "box",
+        "id": "pause",
+        "style": {
+          "direction": "column",
+          "gap": 10,
+          "padding": 24,
+          "crossAlign": "start"
+        },
+        "paint": {
+          "fill": "#152329EB",
+          "border": "#78928F",
+          "radius": 8
+        },
+        "children": [
+          {
+            "kind": "text",
+            "id": "pause.heading",
+            "text": "游戏暂停",
+            "textSize": 31,
+            "textColor": "#FFD092"
+          },
+          {
+            "kind": "text",
+            "id": "pause.help",
+            "text": "W/S 翻滚 · A/D 转向 · Shift 刹车 · V 全景",
+            "textSize": 15,
+            "textColor": "#A9DDD7"
+          },
+          {
+            "kind": "button",
+            "id": "pause.resume",
+            "text": "继续游戏",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#A55728",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "pause.settings",
+            "text": "设置",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "pause.title",
+            "text": "返回选关",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "button",
+            "id": "pause.quit",
+            "text": "退出",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          }
+        ]
+      },
+      {
+        "kind": "box",
+        "id": "settings",
+        "style": {
+          "direction": "column",
+          "gap": 10,
+          "padding": 24,
+          "crossAlign": "start"
+        },
+        "paint": {
+          "fill": "#152329EB",
+          "border": "#78928F",
+          "radius": 8
+        },
+        "children": [
+          {
+            "kind": "text",
+            "id": "settings.heading",
+            "text": "画面设置",
+            "textSize": 31,
+            "textColor": "#FFD092"
+          },
+          {
+            "kind": "text",
+            "id": "settings.help",
+            "text": "按按钮循环切换设置。",
+            "textSize": 15,
+            "textColor": "#A9DDD7"
+          },
+          {
+            "kind": "button",
+            "id": "settings.master",
+            "text": "画质",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#324449",
+              "border": "#839490",
+              "radius": 6
+            }
+          },
+          {
+            "kind": "box",
+            "id": "settings.scale.row",
+            "style": {
+              "direction": "row",
+              "mainAlign": "start",
+              "crossAlign": "center"
+            },
+            "width": 392,
+            "children": [
+              {
+                "kind": "text",
+                "id": "settings.scale.label",
+                "text": "渲染比例",
+                "textSize": 17,
+                "style": {
+                  "grow": 1
+                }
+              },
+              {
+                "kind": "button",
+                "id": "settings.scale",
+                "text": "渲染比例",
+                "textSize": 18,
+                "height": 44,
+                "width": 184,
+                "paint": {
+                  "fill": "#324449",
+                  "border": "#839490",
+                  "radius": 6
+                }
+              }
+            ]
+          },
+          {
+            "kind": "box",
+            "id": "settings.vsync.row",
+            "style": {
+              "direction": "row",
+              "mainAlign": "start",
+              "crossAlign": "center"
+            },
+            "width": 392,
+            "children": [
+              {
+                "kind": "text",
+                "id": "settings.vsync.label",
+                "text": "垂直同步",
+                "textSize": 17,
+                "style": {
+                  "grow": 1
+                }
+              },
+              {
+                "kind": "toggle",
+                "id": "settings.vsync",
+                "text": "垂直同步",
+                "textSize": 18,
+                "height": 44,
+                "width": 64
+              }
+            ]
+          },
+          {
+            "kind": "button",
+            "id": "settings.back",
+            "text": "返回",
+            "textSize": 18,
+            "height": 44,
+            "width": 392,
+            "paint": {
+              "fill": "#A55728",
+              "border": "#839490",
+              "radius": 6
+            }
+          }
+        ]
+      },
+      {
+        "kind": "text",
+        "id": "menu-message",
+        "textSize": 15,
+        "textColor": "#FFAD91"
+      }
+    ]
+  },
+  "bindings": [
+    {
+      "node": "title",
+      "property": "shown",
+      "source": "app",
+      "key": "page.title"
+    },
+    {
+      "node": "pause",
+      "property": "shown",
+      "source": "app",
+      "key": "page.pause"
+    },
+    {
+      "node": "settings",
+      "property": "shown",
+      "source": "app",
+      "key": "page.settings"
+    },
+    {
+      "node": "settings.master",
+      "property": "text",
+      "source": "app",
+      "key": "text.quality"
+    },
+    {
+      "node": "settings.scale",
+      "property": "text",
+      "source": "app",
+      "key": "text.render_scale"
+    },
+    {
+      "node": "title.continue",
+      "property": "shown",
+      "source": "app",
+      "key": "can.continue"
+    },
+    {
+      "node": "settings.vsync",
+      "property": "value",
+      "source": "app",
+      "key": "vsync"
+    },
+    {
+      "node": "menu-message",
+      "property": "text",
+      "source": "app",
+      "key": "message"
+    },
+    {
+      "node": "menu-message",
+      "property": "shown",
+      "source": "app",
+      "key": "has.message"
+    }
+  ],
+  "dispatch": [
+    {
+      "node": "title.new",
+      "event": "activate",
+      "app": "new.level1"
+    },
+    {
+      "node": "select-2",
+      "event": "activate",
+      "app": "new.level2"
+    },
+    {
+      "node": "select-3",
+      "event": "activate",
+      "app": "new.level3"
+    },
+    {
+      "node": "title.settings",
+      "event": "activate",
+      "app": "settings"
+    },
+    {
+      "node": "title.quit",
+      "event": "activate",
+      "app": "quit"
+    },
+    {
+      "node": "pause.resume",
+      "event": "activate",
+      "app": "resume"
+    },
+    {
+      "node": "pause.settings",
+      "event": "activate",
+      "app": "settings"
+    },
+    {
+      "node": "pause.title",
+      "event": "activate",
+      "app": "leave"
+    },
+    {
+      "node": "pause.quit",
+      "event": "activate",
+      "app": "quit"
+    },
+    {
+      "node": "settings.master",
+      "event": "activate",
+      "app": "next.quality"
+    },
+    {
+      "node": "settings.scale",
+      "event": "activate",
+      "app": "next.render_scale"
+    },
+    {
+      "node": "settings.back",
+      "event": "activate",
+      "app": "back"
+    },
+    {
+      "node": "title.continue",
+      "event": "activate",
+      "app": "continue"
+    }
+  ]
+}
