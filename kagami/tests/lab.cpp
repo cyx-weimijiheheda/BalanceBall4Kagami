@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <kagami/core/guid.hpp>
+#include <kagami/runtime/assets.hpp>
 #include <kagami/runtime/simulation_library.hpp>
 #include <kagami/runtime/world.hpp>
 
@@ -7,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <numbers>
 #include <string_view>
 #include <vector>
 
@@ -75,6 +77,12 @@ public:
     [[nodiscard]] kagami::runtime::ShapeKind shape() const {
         return world_.registry().get<RigidBody>(roller_)->shape;
     }
+
+    [[nodiscard]] double state(std::size_t slot) const {
+        return world_.registry().get<ScriptState>(roller_)->values.at(slot);
+    }
+
+    [[nodiscard]] bool requestsRestart() const { return world_.levelRequest().has_value(); }
 
     void verifyReplay() {
         const auto replayed =
@@ -215,13 +223,117 @@ void verifySlope(kagami::runtime::Registry scene, SimulationLibrary& library, bo
         fail("The roller did not reach the summit within the simulation limit");
     }
 }
+void verifyLevel3(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run run(scene, library);
+    int observedStage = 0;
+    std::uint64_t lastButtons = 0;
+    for (int tick = 0; tick < 60 * 95; ++tick) {
+        const int stage = static_cast<int>(run.state(3));
+        const auto [x, y, z] = run.transform().position;
+        if (stage != observedStage) {
+            std::cout << "Saltworks stage " << stage << " at tick " << tick << " (" << x << ", "
+                      << y << ", " << z << ")\n";
+            observedStage = stage;
+        }
+        if (run.state(5) != 0) {
+            if (run.state(4) != 0) {
+                fail("The continuous route respawned before it completed");
+            }
+            run.verifyReplay();
+            run.tick({.held = 2, .pressed = 2});
+            if (!run.requestsRestart()) {
+                fail("Restart did not request a fresh Saltworks scene");
+            }
+            std::cout << "Saltworks completed in " << tick << " ticks with " << run.state(4)
+                      << " falls; journal replay passed\n";
+            return;
+        }
+
+        ActionState input;
+        if (tick >= 30) {
+            input.axes[0] = 1;
+            const double desired = std::clamp(x * 0.27, -0.42, 0.42);
+            const double error = std::remainder(desired - run.heading(), 2 * std::numbers::pi);
+            input.axes[1] = static_cast<float>(std::clamp(-error * 6, -1.0, 1.0));
+            if (tick % 2 == 0) {
+                if ((stage == 0 && z < -31 && z > -35) ||
+                    (stage == 1 && z < -62 && z > -66 && run.state(1) == 1) ||
+                    (stage == 4 && z < -120 && z > -124)) {
+                    input.held = 4;
+                } else if ((stage == 1 && z < -62.3 && run.state(1) == 0) ||
+                           (stage == 2 && z < -81.1 && run.state(1) == 1)) {
+                    input.held = 1;
+                } else if (stage == 2 && z < -83.0 && z > -84.8) {
+                    input.held = 8;
+                }
+            }
+        }
+        input.pressed = input.held & ~lastButtons;
+        input.released = lastButtons & ~input.held;
+        lastButtons = input.held;
+        run.tick(input);
+    }
+    const auto [x, y, z] = run.transform().position;
+    std::cerr << "Saltworks route stopped at stage " << observedStage << " (" << x << ", " << y
+              << ", " << z << ") with " << run.state(4) << " falls\n";
+    fail("The full Saltworks input route did not reach the collection pad");
+}
+
+void verifyLevel3Gates(kagami::runtime::Registry scene, SimulationLibrary& library) {
+    const auto actor = rollerIn(scene);
+    scene.get<Transform>(actor)->position = {0, 4.24, -154};
+    Run shortcut(scene, library);
+    for (int tick = 0; tick < 30; ++tick) {
+        shortcut.tick();
+    }
+    if (shortcut.state(5) != 0) {
+        fail("The collection pad accepted a run without the required relays");
+    }
+
+    scene.get<Transform>(actor)->position = {0, -10, -68};
+    auto& saved = scene.get<ScriptState>(actor)->values;
+    saved[2] = 3;
+    saved[3] = 2;
+    Run retry(scene, library);
+    retry.tick();
+    if (retry.state(3) != 2 || retry.state(4) != 1 ||
+        std::abs(retry.transform().position.z + 64.0) > 0.05) {
+        fail("Falling did not keep relay progress and restore the last checkpoint");
+    }
+    retry.verifyReplay();
+
+    scene.get<Transform>(actor)->position = {0, 5.54, -83};
+    saved[2] = 4;
+    saved[3] = 3;
+    Run shortLaunch(scene, library);
+    for (int tick = 0; tick < 30; ++tick) {
+        shortLaunch.tick();
+    }
+    if (shortLaunch.state(3) != 2 || shortLaunch.state(4) != 0) {
+        fail("Landing on the launch pad did not re-arm it");
+    }
+    shortLaunch.verifyReplay();
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 2) {
-        fail("usage: balanceball_lab_test COOKED_ASSETS");
+    if (argc < 2 || argc > 3 || (argc == 3 && std::string_view(argv[2]) != "level3")) {
+        fail("usage: balanceball_lab_test COOKED_ASSETS [level3]");
     }
     auto library = check(SimulationLibrary::open(argv[1]));
+    if (argc == 3) {
+        const auto level = kagami::parseGuid("cc217505-cbae-4aaf-875a-52097cc4cc86");
+        const auto assets = check(kagami::runtime::AssetLibrary::open(argv[1]));
+        const auto* start = assets.manifest().findByName("level3");
+        if (start == nullptr || start->guid != *level) {
+            fail("The Player start name does not resolve to the Saltworks scene");
+        }
+        const auto* scene = check(library.prefab(*level));
+        verifyLevel3(*scene, library);
+        verifyLevel3Gates(*scene, library);
+        return 0;
+    }
     const auto sceneId = kagami::parseGuid("9ed1b146-90d8-45f0-aafa-c2e9c70a6cb8");
     const auto* scene = check(library.prefab(*sceneId));
     verifyControls(*scene, library);

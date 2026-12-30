@@ -1,0 +1,142 @@
+{
+  "defaultLocale": "zh",
+  "root": {
+    "kind": "box",
+    "id": "root",
+    "paint": {
+      "fill": "#00000000"
+    },
+    "style": {
+      "padding": 22,
+      "direction": "column",
+      "crossAlign": "start"
+    },
+    "children": [
+      {
+        "kind": "box",
+        "id": "dashboard",
+        "paint": {
+          "fill": "#13222CE8",
+          "border": "#6E9BA7",
+          "radius": 9
+        },
+        "style": {
+          "padding": 16,
+          "direction": "column",
+          "gap": 7,
+          "maxWidth": 690
+        },
+        "children": [
+          {
+            "kind": "text",
+            "id": "title",
+            "textSize": 26,
+            "textColor": "#FFCC80",
+            "textKey": "title"
+          },
+          {
+            "kind": "box",
+            "id": "progress",
+            "style": {
+              "direction": "row",
+              "gap": 10
+            },
+            "children": [
+              {
+                "kind": "text",
+                "id": "label",
+                "text": "航段",
+                "textSize": 16,
+                "textColor": "#ECF4EB"
+              },
+              {
+                "kind": "text",
+                "id": "stage",
+                "text": "0",
+                "textSize": 16,
+                "textColor": "#ECF4EB"
+              },
+              {
+                "kind": "text",
+                "id": "total",
+                "text": "/ 6",
+                "textSize": 16,
+                "textColor": "#ECF4EB"
+              },
+              {
+                "kind": "text",
+                "id": "separator",
+                "text": "·",
+                "textSize": 16,
+                "textColor": "#ECF4EB"
+              },
+              {
+                "kind": "text",
+                "id": "falls",
+                "text": "坠落",
+                "textSize": 16,
+                "textColor": "#ECF4EB"
+              },
+              {
+                "kind": "text",
+                "id": "fall count",
+                "text": "0",
+                "textSize": 16,
+                "textColor": "#ECF4EB"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "hint",
+            "text": "W/S 翻滚   A/D 转向   F 换形   E 操作   Space 发射   Shift 刹车   V 全景   R 重开",
+            "textSize": 15,
+            "textColor": "#ECF4EB"
+          },
+          {
+            "kind": "text",
+            "id": "route",
+            "text": "橙色继电器 → 铜闸与窄桥 → 青色弹射台 → 高台信标 → 下行回收槽",
+            "textSize": 15,
+            "textColor": "#ACD9DB"
+          },
+          {
+            "kind": "text",
+            "id": "complete",
+            "text": "通关 · 回收槽已确认信标",
+            "textSize": 23,
+            "textColor": "#A0E7A0"
+          }
+        ]
+      }
+    ]
+  },
+  "bindings": [
+    {
+      "node": "stage",
+      "property": "text",
+      "source": "luau",
+      "entity": "roller",
+      "key": "4"
+    },
+    {
+      "node": "fall count",
+      "property": "text",
+      "source": "luau",
+      "entity": "roller",
+      "key": "5"
+    },
+    {
+      "node": "complete",
+      "property": "shown",
+      "source": "luau",
+      "entity": "roller",
+      "key": "6"
+    }
+  ],
+  "locales": {
+    "zh": {
+      "title": "03  盐场信标"
+    }
+  }
+}

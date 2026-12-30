@@ -1,0 +1,72 @@
+{
+  "id": "dev.balanceball.saltworks",
+  "title": "BalanceBall 03 — Beacon at Saltworks",
+  "program": "balanceball-saltworks",
+  "version": "0.1.0",
+  "roots": [
+    "level3",
+    "saltworks-hud",
+    "saltworks-fonts"
+  ],
+  "start": "level3",
+  "fonts": "saltworks-fonts",
+  "hud": "saltworks-hud",
+  "actions": [
+    {
+      "name": "roll",
+      "kind": "axis",
+      "bindings": [
+        "key_axis:s,w"
+      ]
+    },
+    {
+      "name": "yaw",
+      "kind": "axis",
+      "bindings": [
+        "key_axis:a,d"
+      ]
+    },
+    {
+      "name": "form",
+      "kind": "button",
+      "bindings": [
+        "key:f"
+      ]
+    },
+    {
+      "name": "restart",
+      "kind": "button",
+      "bindings": [
+        "key:r"
+      ]
+    },
+    {
+      "name": "use",
+      "kind": "button",
+      "bindings": [
+        "key:e"
+      ]
+    },
+    {
+      "name": "launch",
+      "kind": "button",
+      "bindings": [
+        "key:space"
+      ]
+    },
+    {
+      "name": "overview",
+      "kind": "button",
+      "bindings": [
+        "key:v"
+      ]
+    },
+    {
+      "name": "brake",
+      "kind": "button",
+      "bindings": [
+        "key:left_shift"
+      ]
+    }
+  ]
+}

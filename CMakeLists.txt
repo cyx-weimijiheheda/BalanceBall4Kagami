@@ -25,11 +25,19 @@ set(lab_assets "${CMAKE_CURRENT_BINARY_DIR}/assets")
 set(lab_game "${lab_source}/balanceball.game.json")
 add_custom_target(balanceball_assets
     COMMAND kagami_cook --source "${lab_source}" --out "${lab_assets}"
+            --search-path "${BALANCEBALL_KAGAMI_SOURCE}/assets/fonts"
     DEPENDS kagami_cook
     VERBATIM)
 add_custom_target(balanceball DEPENDS balanceball_assets kagami_player)
 add_custom_target(balanceball_play
     COMMAND kagami_player --game "${lab_game}" --assets "${lab_assets}" --windowed
+    DEPENDS balanceball
+    USES_TERMINAL
+    VERBATIM)
+
+add_custom_target(balanceball_play_level3
+    COMMAND kagami_player --game "${lab_source}/level3/level3.game.json"
+            --assets "${lab_assets}" --windowed --locale zh
     DEPENDS balanceball
     USES_TERMINAL
     VERBATIM)
@@ -41,3 +49,4 @@ target_link_libraries(balanceball_lab_test PRIVATE kagami::runtime)
 add_dependencies(balanceball_lab_test balanceball_assets)
 add_dependencies(balanceball balanceball_lab_test)
 add_test(NAME balanceball.lab COMMAND balanceball_lab_test "${lab_assets}")
+add_test(NAME balanceball.level3 COMMAND balanceball_lab_test "${lab_assets}" level3)
