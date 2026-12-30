@@ -41,7 +41,7 @@ cmake --build build/lab --target balanceball_play_campaign
 
 需要 CMake 3.30 或更新版本、Ninja、Python 3、C++23 编译器，以及 Kagami 的 Wayland 构建依赖。窗口试玩需要支持 Kagami Vulkan 特性的 GPU 和正在运行的 Wayland 会话。
 
-引擎固定在 `64ae253b586b34c1869b4ed6ac2605c5d0dc7a07`。默认使用同级的 `Kagami-balanceball` checkout。本地引擎分支 `feat/script-dynamic-body-controls` 包含该提交。以下命令从游戏仓库根目录运行。
+默认下载 Kagami 上游提交 `2b7b06e4` 对应的公开源码快照，校验 SHA-256 后应用 [仓库内补丁](engine/airways.patch)。以下命令从游戏仓库根目录运行。
 
 ```sh
 cmake --preset lab -DCMAKE_CXX_COMPILER=clang++
@@ -49,7 +49,7 @@ cmake --build --preset lab
 cmake --build build/lab --target balanceball_play
 ```
 
-引擎 checkout 在其他位置时，配置命令加上 `-DBALANCEBALL_KAGAMI_SOURCE=/path/to/Kagami`。构建会编译 Player 和 cooker，再将原创素材烘焙到 `build/lab/assets`。
+已有包含相同补丁的本地 Kagami checkout 时，可以用 `-DBALANCEBALL_KAGAMI_SOURCE=/path/to/Kagami` 指向提交 `64ae253b586b34c1869b4ed6ac2605c5d0dc7a07`。构建会编译 Player 和 cooker，再将原创素材烘焙到 `build/lab/assets`。
 
 ## 无窗口验收
 
