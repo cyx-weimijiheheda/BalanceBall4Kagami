@@ -353,7 +353,12 @@ class SourceAssets:
                     break
         emissive = vector(colors.get("_EmissionColor", {}), ("r", "g", "b"))
         if any(emissive):
-            out["emissiveFactor"] = [min(x, 1) for x in emissive]
+            strength = max(1, *emissive)
+            out["emissiveFactor"] = [max(0, x) / strength for x in emissive]
+            if strength > 1:
+                out["extensions"] = {
+                    "KHR_materials_emissive_strength": {"emissiveStrength": strength}
+                }
         return out, textures
 
 
@@ -426,6 +431,10 @@ def write_glb(path, batches, assets, collision=False):
             target[binding] = {"index": textures[texture]}
         material = len(doc["materials"])
         doc["materials"].append(mat)
+        for extension in mat.get("extensions", {}):
+            used = doc.setdefault("extensionsUsed", [])
+            if extension not in used:
+                used.append(extension)
         attributes = {"POSITION": accessor(mesh.positions, 3, bounds=True)}
         if not collision:
             attributes.update(

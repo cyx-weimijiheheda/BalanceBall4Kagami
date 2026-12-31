@@ -11,7 +11,7 @@
         "paint": {"fill": "#15222BE5", "radius": 7},
         "style": {"padding": 13, "direction": "column", "gap": 5},
         "children": [
-          {"kind": "text", "id": "keys", "text": "W/S 翻滚  A/D 转向  F 换形  C 回正  V 全景  R 重开", "textSize": 15, "textColor": "#F1F1E9"},
+          {"kind": "text", "id": "keys", "text": "W/S 翻滚  A/D 转向  F 换形  Q/E 镜头  C 回正  V 全景  R 重开", "textSize": 15, "textColor": "#F1F1E9"},
           {
             "kind": "box", "id": "inventory", "style": {"direction":"row","gap":8},
             "children": [
@@ -30,6 +30,7 @@
               {"kind":"text","id":"angle","text":"48","textSize":16,"textColor":"#FAC286"}
             ]
           },
+          {"kind":"text","id":"checkpoint","text":"检查点已记录","textSize":16,"textColor":"#B8F3D3"},
           {"kind":"text","id":"complete","text":"关卡完成","textSize":20,"textColor":"#B8F3D3"},
           {"kind":"text","id":"next","text":"E 下一关","textSize":16,"textColor":"#B8F3D3"}
         ]
@@ -46,6 +47,7 @@
     {"node":"total","property":"shown","source":"luau","entity":"Unity relics","key":"2"},
     {"node":"aim","property":"shown","source":"luau","entity":"Unity view","key":"1"},
     {"node":"angle","property":"text","source":"luau","entity":"Unity view","key":"2"},
+    {"node":"checkpoint","property":"shown","source":"luau","entity":"Unity view","key":"4"},
     {"node":"complete","property":"shown","source":"luau","entity":"Unity progress","key":"8"},
     {"node":"next","property":"shown","source":"luau","entity":"Unity view","key":"3"}
   ],

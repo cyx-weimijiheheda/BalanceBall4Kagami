@@ -77,6 +77,12 @@ add_custom_target(balanceball_unity_assets
             --search-path "${kagami_source_dir}/assets/fonts"
     DEPENDS kagami_cook
     VERBATIM)
+add_custom_target(balanceball_play_unity
+    COMMAND kagami_player --game "${CMAKE_CURRENT_BINARY_DIR}/unity/unity-campaign.game.json"
+            --assets "${unity_assets}" --windowed --locale zh
+    DEPENDS balanceball_unity_assets kagami_player
+    USES_TERMINAL
+    VERBATIM)
 foreach(unity_level RANGE 1 3)
     math(EXPR unity_index "${unity_level} - 1")
     add_custom_target(balanceball_play_unity_level${unity_level}
@@ -99,3 +105,8 @@ add_test(NAME balanceball.lab COMMAND balanceball_lab_test "${lab_assets}")
 add_test(NAME balanceball.level1 COMMAND balanceball_lab_test "${lab_assets}" level1)
 add_test(NAME balanceball.level2 COMMAND balanceball_lab_test "${lab_assets}" level2)
 add_test(NAME balanceball.level3 COMMAND balanceball_lab_test "${lab_assets}" level3)
+
+add_executable(balanceball_unity_menu_test EXCLUDE_FROM_ALL kagami/tests/unity_menu.cpp)
+kagami_configure_target(balanceball_unity_menu_test)
+target_link_libraries(balanceball_unity_menu_test PRIVATE kagami_player_host)
+add_dependencies(balanceball_unity_menu_test balanceball_unity_assets)

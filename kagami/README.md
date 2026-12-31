@@ -10,7 +10,7 @@
 | 高处遗迹 | [L002_HighRuins.unity](../Assets/Scenes/L002_HighRuins.unity) | `balanceball_play_unity_level2` |
 | 螺旋遗迹 | [L003_SpiralRuins.unity](../Assets/Scenes/L003_SpiralRuins.unity) | `balanceball_play_unity_level3` |
 
-在仓库根目录配置 `lab` 后，运行 `cmake --build build/lab --target balanceball_play_unity_level3`。原图导入需要 CMake 选中的 Python 能加载 PyYAML，并需要 PATH 上的 Assimp CLI 读取 FBX。系统 Python 已安装 PyYAML 而构建使用其他解释器时，可在配置时指定 `-DPython3_EXECUTABLE=/usr/bin/python3`。
+在仓库根目录配置 `lab` 后，运行 `cmake --build build/lab --target balanceball_play_unity` 打开原版三关选关菜单，或使用上表目标直接进入指定关卡。三个场景均列为游戏根资源，打包时不会遗漏后续关卡。原图导入需要 CMake 选中的 Python 能加载 PyYAML，并需要 PATH 上的 Assimp CLI 读取 FBX。系统 Python 已安装 PyYAML 而构建使用其他解释器时，可在配置时指定 `-DPython3_EXECUTABLE=/usr/bin/python3`。
 
 导入资产写入 `build/lab/unity/assets`，不入库。同目录上一级的 `unity-import-report.json` 记录了场景来源、坐标范围、出生点和机关对象。第三关的原始路线见 [场景规划](../docs/第三关.md)，实机画面见 [截图索引](../docs/screenshots/README.md)。
 
@@ -18,14 +18,18 @@
 
 | 按键 | 操作 |
 | --- | --- |
-| W / S、A / D | 向前或向后翻滚、左右转向 |
+| W / S、A / D | 向前或向后翻滚、左右转向。立方体和其他多面体原地转向为每秒 45°，边滚边转为每秒 35°。足球分别为每秒 60° 和 45° |
 | F | 在原场景的转换区换形 |
-| Q / E | 左右环绕镜头。足球在发射区瞄准时分别降低、升高仰角 |
+| Q / E | 镜头分别向左、向右环绕。足球在发射区瞄准时分别降低、升高仰角 |
 | Space | 以足球形态在发射区接地时发射 |
 | C | 清除环绕角，镜头回到球的朝向 |
 | 左 Shift | 接地刹车 |
 | V | 切换跟随和全景镜头 |
 | R | 重新加载当前关卡 |
+
+用 Q/E 转动跟随镜头后，W/S 以画面前后为基准，A/D 以画面左右为基准。按 C 恢复随物体朝向的跟随镜头。
+
+旗帜旁标有检查区的铺面可保存本轮重生点。落稳后会点亮该检查点的 Unity 原有标记，熄灭上一个，并在 HUD 显示「检查点已记录」。三关分别导入了 2、3、21 处检查点亮灯。第三关下落到检查点下方 5 米会重生，正常滑梯下行除外。跌入下方界线时也会重生。R 会重新加载整关。
 
 ### 原图验收
 
@@ -38,9 +42,13 @@ for map in unity-0 unity-1 unity-2; do
 done
 ```
 
-原场景的检查点、换形区、草皮、钥匙门、遗物、摆锤和部分踏板已接入运行时。六种形态使用原 Unity 碰撞网格/盒体、实际尺寸和源代码里的质量，保留出生朝向；转换时按形态支撑高度处理，避免同一 tick 重复提交姿态。部分渲染材质仍用临时默认材质。
+原场景的检查点、换形区、草皮、钥匙门、遗物、摆锤和部分踏板已接入运行时。第三关保留了安菲尔德升降井的原版盖板，外观与碰撞同步开合。六种形态使用原 Unity 碰撞网格、尺寸和质量。部分渲染材质仍用临时默认材质。
 
-完整三关输入回归（从原出生点、未预置进度）：
+三关导入共 30 盏原场景灯，包含各关主光、安菲尔德的四盏球场聚光灯及二十三盏迷宫点光源。位置、方向和聚光锥角取自 Unity 场景，强度按浮空庭院主光 90 klx 统一标定。原版球场灯具的 HDR 自发光倍率也随材质导入。
+
+导入工具从原来的 Ember Dusk 和 Anfield Dusk 天空着色计算生成 HDR 环境图，保留日落方向、云层和安菲尔德地平线。前两关的多面体太阳固定在 Unity 场景的起始姿态。雾使用包围关卡的有限体积，第三关沿用原指数雾密度，前两关在原线性雾的中点匹配透射率。天空和雾已在 Intel Arc B390 上离屏渲染，Vulkan 同步校验无诊断。[三关当前截图](../docs/screenshots/README.md#unity-原图导入)
+
+完整输入回归从原出生点开始，按正常输入通关并核对逐 tick 回放。前两关同时核对下一关请求。
 
 ```sh
 for map in unity-0-full unity-1-full unity-2-full; do
@@ -48,7 +56,21 @@ for map in unity-0-full unity-1-full unity-2-full; do
 done
 ```
 
-第一关 3311 tick，第二关 3767 tick，均零坠落、实际终点和下一关请求正确。第三关 39766 tick、11 次真实检查点重试；经过四圈、双层迷宫钥匙、真实锁门、升层、八次草皮跳跃、攀岩、双钢丝、最后上升钢丝、塔顶和滑道，实际触发足球终点及三个必需进度。三者均逐 tick 回放一致。`kagami/tests/unity-2-replay.txt` 为实际通关记录的输入（连续相同输入合并），通过 `unity-2-full` 从原出生点执行并核对最终状态。尚未覆盖所有可选路线、实体 Windows GPU、HDR 和 GPU-assisted validation。
+当前版本第一关在第 3631 tick 零坠落到达终点。第二关用时 4505 tick，在摆锤处坠落一次，回到坡顶旗帜后继续通关。
+
+第三关的当前输入记录位于 `kagami/tests/unity-2-replay.txt`。经四圈环道、双层迷宫钥匙、锁门、升层、八处草皮、攀岩、钢丝、塔顶和滑道到达足球终点，耗时 47245 tick、12 次检查点重试，升层、攀岩和滑道三个必要进度均触发。验收范围尚未覆盖所有可选路线、实体 Windows GPU、HDR 和 GPU-assisted validation。
+
+可选机关专门使用原场景中的真实碰撞体及传感器定位测试，不代替从出生点完整探索可选支路。验收四把钥匙与四扇锁门（单钥匙槽、缺钥匙拒绝开门、开门消耗）、五件遗物（只收一次、坠落保留、新关卡重开复位）、第二关尖刺伸缩及触碰重生、第三关循环与一次性落板掉落和复位，均核对逐 tick 回放。落板碎裂阶段与碎片动画仍未完整复刻。
+
+```sh
+for map in unity-0-inventory unity-2-inventory unity-1-traps unity-2-traps; do
+    build/lab/balanceball_lab_test build/lab/unity/assets "$map" || exit
+done
+cmake --build build/lab --target balanceball_unity_menu_test
+build/lab/balanceball_unity_menu_test build/lab/unity/unity-campaign.game.json build/lab/unity/assets
+```
+
+菜单测试使用 Kagami 实际 Player 菜单和打包依赖解析，核对三枚按钮定位到正确的原版根场景。选关菜单也已在 B390 / Mesa 26.3.2 的隔离 Wayland 窗口执行 Vulkan Sync 加载、绘制及正常退出。
 
 ## 《空中航路》原创 Demo
 

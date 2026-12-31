@@ -13,6 +13,14 @@ local supportReach = {1.04495,0.64451,0.845,1.315,2.225,0.795}
 local speed = {9,9,9,2.7,4.8,9}
 local response = {.16, .11, .13, 3.0, 2.0, .06}
 local footballMass = .55
+local cameraOrbitRate = math.rad(55)
+local polyhedronStandingTurn, polyhedronRollingTurn = math.rad(45), math.rad(35)
+local footballStandingTurn, footballRollingTurn = math.rad(60), math.rad(45)
+local fallFloor, spiralFallDepth = -5, 5
+
+local function angleDelta(target, current)
+    return (target - current + math.pi) % (2 * math.pi) - math.pi
+end
 
 local function formSource(form)
     return kagami.find(forms[form + 1] .. "-form")
@@ -20,6 +28,25 @@ end
 
 local function headingPose(heading)
     return {0, math.sin(heading / 2), 0, math.cos(heading / 2)}
+end
+
+local function checkpointFeedback(index, active)
+    local marker = kagami.find("Unity checkpoint feedback " .. index)
+    if marker then
+        local anchor = kagami.get(marker, "ScriptState").values
+        kagami.set(marker, "Transform", {
+            position = {anchor[1], if active then anchor[2] else -200, anchor[3]},
+        })
+    end
+end
+
+local function setLiftHatch(hatch, anchor, closed)
+    kagami.teleport(hatch, {position = {anchor[1], if closed then anchor[2] else -200, anchor[3]}})
+    local display = kagami.find("Unity lift hatch display")
+    local home = kagami.get(display, "ScriptState").values
+    kagami.set(display, "Transform", {
+        position = {home[1], if closed then home[2] else -200, home[3]},
+    })
 end
 
 local function hideBodies(name, count)
@@ -123,6 +150,8 @@ function tick(self)
     local position = kagami.get(self, "Transform").position
     local attempt = kagami.find("Unity attempts")
     local counter = kagami.get(attempt, "ScriptState").values
+    local hud = kagami.find("Unity view")
+    local view = kagami.get(hud, "ScriptState").values
     local overview = kagami.find("Unity overview")
     if kagami.pressed(1) then
         kagami.load_level(levels[progress[1] + 1])
@@ -138,13 +167,21 @@ function tick(self)
         end
         return
     end
-    if position[2] < -28 or counter[2] ~= 0 then
-        kagami.teleport(self, {position = {state[2], state[3] + footHeight[state[7]+1] - .56, state[4]},
+    local footY = position[2] - footHeight[state[7] + 1]
+    local checkpointY = state[3] - .56
+    local belowCheckpoint = progress[1] == 2 and route[5] == 0
+        and footY < checkpointY - spiralFallDepth
+    if footY < fallFloor or belowCheckpoint or counter[2] ~= 0 then
+        local clearance = math.max(footHeight[state[7] + 1], footHeight[progress[2] + 1])
+        -- Settle onto the deck from above so the restored hull can roll out of the checkpoint.
+        kagami.teleport(self, {position = {state[2], checkpointY + clearance + .08, state[4]},
                               rotation = headingPose(state[5])})
         counter[1] += 1
         counter[2] = 0
         kagami.set(attempt, "ScriptState", {values = counter})
         state[1], state[6], state[8] = state[5], 0, 48
+        view[7], view[8] = state[5], 0
+        kagami.set(hud, "ScriptState", {values = view})
         progress[3] = progress[2] + 1
         route[1], route[5], route[7], route[8] = 0, 0, 0, 0
         if progress[1] == 2 and route[6] ~= 0 then
@@ -152,7 +189,7 @@ function tick(self)
             local anchor = kagami.get(hatch, "ScriptState").values
             if state[3] < anchor[2] then
                 route[6] = 0
-                kagami.teleport(hatch, {position = {anchor[1],-200,anchor[3]}})
+                setLiftHatch(hatch, anchor, false)
             end
         end
         kagami.set(routeEntity, "ScriptState", {values = route})
@@ -172,7 +209,11 @@ function tick(self)
             if component ~= nil then
                 local zone = component.values
                 local kind = zone[1]
-                if kind == 1 and contact.phase == "Enter" then checkpoint = zone end
+                if kind == 1 and zone[2] ~= view[5] then
+                    if checkpoint == nil or contact.phase == "Enter" then
+                        checkpoint = zone
+                    end
+                end
                 if kind == 2 then converter = zone[2] end
                 if kind == 3 then turf = true end
                 if kind == 19 then
@@ -218,7 +259,7 @@ function tick(self)
             local hatch = kagami.find("Unity lift hatch")
             local data = kagami.get(hatch, "ScriptState").values
             if position[2] > data[2] + .53 and route[6] == 0 then
-                kagami.teleport(hatch, {position = {data[1],data[2],data[3]}})
+                setLiftHatch(hatch, data, true)
                 route[6] = 1
             elseif onGround and route[6] ~= 0 then
                 route[2] = 1
@@ -239,7 +280,8 @@ function tick(self)
             else progress[5] ~= 0 and progress[7] ~= 0
         if ready then progress[8] = 1 end
     end
-    if not onGround and (kagami.axis(0) ~= 0 or kagami.axis(1) ~= 0 or kagami.pressed(0)) then
+    if not onGround and (kagami.axis(0) ~= 0 or kagami.axis(1) ~= 0 or kagami.pressed(0)
+        or kagami.pressed(3) or (turf and kagami.axis(2) ~= 0)) then
         local support = kagami.raycast(position, {0,-1,0}, supportReach[state[7]+1], {groups = 1, ignore = self})
         onGround = support ~= nil and support.normal[2] > .3
     end
@@ -247,6 +289,12 @@ function tick(self)
         state[2], state[3], state[4], state[5] =
             checkpoint[3], checkpoint[4], checkpoint[5], checkpoint[6]
         progress[2] = state[7]
+        if view[5] ~= 0 then
+            checkpointFeedback(view[5], false)
+        end
+        checkpointFeedback(checkpoint[2], true)
+        view[5] = checkpoint[2]
+        view[6] = kagami.tick() + math.ceil(2 / kagami.dt)
     end
     if progress[3] > 0 then
         local target = progress[3] - 1
@@ -275,8 +323,29 @@ function tick(self)
     end
     local form = state[7] + 1
     local aiming = turf and onGround and form == 6
+    local overviewActive = kagami.get(overview, "VirtualCamera").active ~= 0
+    local orbit = kagami.axis(2)
+    if kagami.pressed(6) then
+        state[6], view[7], view[8] = 0, state[1], 0
+    elseif not aiming and not overviewActive and orbit ~= 0 then
+        state[6] = (state[6] - orbit * cameraOrbitRate * kagami.dt) % (2 * math.pi)
+        view[8] = 1
+    end
+    local cameraYaw = (view[7] + state[6]) % (2 * math.pi)
+    local relative = view[8] ~= 0 and not overviewActive
     if onGround and route[5] == 0 then
-        local turn = -kagami.axis(1) * 1.65 * kagami.dt
+        local roll, steer = kagami.axis(0), kagami.axis(1)
+        local stationaryRate = if form == 6 then footballStandingTurn else polyhedronStandingTurn
+        local rollingRate = if form == 6 then footballRollingTurn else polyhedronRollingTurn
+        local step = (if roll == 0 then stationaryRate else rollingRate) * kagami.dt
+        local turn = -steer * step
+        local driveHeading = state[1]
+        local target = cameraYaw
+        if relative and (roll ~= 0 or steer ~= 0) then
+            local lateral = if roll < 0 then -steer else steer
+            target = (cameraYaw - math.atan2(lateral, math.abs(roll))) % (2 * math.pi)
+            turn = math.clamp(angleDelta(target, state[1]), -step, step)
+        end
         local velocity = kagami.body_velocity(self)
         if form == 6 and cable and steel then
             local tx, tz = cable[6], cable[8]
@@ -286,15 +355,23 @@ function tick(self)
             local sx, sz = tz, -tx
             local offset = (position[1]-cable[3])*sx + (position[3]-cable[5])*sz
             local lateral = velocity.linear[1]*sx + velocity.linear[3]*sz
-            local right = math.cos(state[1])*sx - math.sin(state[1])*sz
-            local correction = 5.5*kagami.axis(1)*math.sign(right) - 6.5*lateral - math.clamp(offset*32,-7,7)
+            local frame = if relative then cameraYaw else state[1]
+            local right = math.cos(frame)*sx - math.sin(frame)*sz
+            local correction = 5.5*steer*math.sign(right) - 6.5*lateral - math.clamp(offset*32,-7,7)
             local impulse = footballMass * kagami.dt * correction
             kagami.impulse(self,{sx*impulse,0,sz*impulse})
             local desired = math.atan2(-tx,-tz)
-            local error = (desired-state[1]+math.pi)%(2*math.pi)-math.pi
-            state[1]=(state[1]+math.clamp(error,-1.65*kagami.dt,1.65*kagami.dt))%(2*math.pi)
-        elseif turn ~= 0 and (form == 6 or kagami.turn_body(self, turn)) then
-            state[1] = (state[1] + turn) % (2 * math.pi)
+            local error = angleDelta(desired, state[1])
+            state[1] = (state[1] + math.clamp(error, -step, step)) % (2 * math.pi)
+            driveHeading = state[1]
+            if relative and math.cos(angleDelta(driveHeading, cameraYaw)) < 0 then
+                roll = -roll
+            end
+        else
+            if turn ~= 0 and (form == 6 or kagami.turn_body(self, turn)) then
+                state[1] = (state[1] + turn) % (2 * math.pi)
+            end
+            driveHeading = if relative and roll ~= 0 then target else state[1]
         end
         if aiming then
             state[8] = math.clamp(state[8] + kagami.axis(2) * 60 * kagami.dt, 0, 90)
@@ -311,28 +388,26 @@ function tick(self)
         elseif kagami.held(5) then
             kagami.impulse(self, {-.9 * velocity.linear[1], 0, -.9 * velocity.linear[3]})
         else
-            local x, z = -math.cos(state[1]), math.sin(state[1])
+            local x, z = -math.cos(driveHeading), math.sin(driveHeading)
             local along = x * velocity.angular[1] + z * velocity.angular[3]
             local cap = torque[form] * kagami.dt
-            local drive = math.clamp((speed[form] * kagami.axis(0) - along) * response[form], -cap, cap)
+            local drive = math.clamp((speed[form] * roll - along) * response[form], -cap, cap)
             kagami.angular_impulse(self, {x * drive, 0, z * drive})
         end
     end
-    if kagami.pressed(6) then
-        state[6] = 0
-    elseif not aiming then
-        state[6] = (state[6] + kagami.axis(2) * math.rad(100) * kagami.dt) % (2 * math.pi)
+    if view[8] == 0 then
+        local difference = angleDelta(state[1], view[7])
+        view[7] = (view[7] + difference * (1 - math.exp(-8 * kagami.dt))) % (2 * math.pi)
     end
     local reach, height = reaches[form], heights[form]
     kagami.set(kagami.find("Unity follow camera"), "CameraRig", {
-        yaw = state[1] + state[6], pitch = math.atan2(height, reach),
+        yaw = view[7] + state[6], pitch = math.atan2(height, reach),
         distance = math.sqrt(height ^ 2 + reach ^ 2),
     })
-    local hud = kagami.find("Unity view")
-    local view = kagami.get(hud,"ScriptState").values
     view[1] = if aiming then 1 else 0
     view[2] = math.floor(state[8] + .5)
     view[3] = if progress[8] ~= 0 and progress[1] < 2 then 1 else 0
+    view[4] = if kagami.tick() < view[6] then 1 else 0
     kagami.set(hud,"ScriptState",{values=view})
     kagami.set(routeEntity, "ScriptState", {values = route})
     kagami.set(progressEntity, "ScriptState", {values = progress})

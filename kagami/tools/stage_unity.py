@@ -27,6 +27,7 @@ from unity_scene import (
     unit,
     vector,
 )
+from unity_sky import stage_sky
 
 ZERO = ("", "0")
 SOURCE_LEVELS = ("L001_FloatingCourtyard", "L002_HighRuins", "L003_SpiralRuins")
@@ -86,6 +87,78 @@ def rotation(basis):
 def world_center(world, center):
     origin, basis = world
     return add(origin, transform_vector(basis, center)), basis
+
+
+def lighting_color(color, white=(1, 1, 1)):
+    def linear(channel):
+        if channel <= 0.04045:
+            return channel / 12.92
+        return ((channel + 0.055) / 1.055) ** 2.4
+
+    rgb = tuple(
+        linear(c) * illuminant
+        for c, illuminant in zip(vector(color, ("r", "g", "b")), white)
+    )
+    return [
+        dot(rgb, row)
+        for row in (
+            (0.627404, 0.329283, 0.043313),
+            (0.069097, 0.919540, 0.011362),
+            (0.016391, 0.088013, 0.895595),
+        )
+    ]
+
+
+def authored_light(source, world):
+    white = (1, 1, 1)
+    if source.get("m_UseColorTemperature") == "1":
+        # All authored suns use 5000 K. Apply the D50 white in linear sRGB.
+        if float(source["m_ColorTemperature"]) != 5000:
+            raise ValueError("Unsupported authored light color temperature")
+        white = (1.176, 0.976, 0.722)
+    # Anchor the unitless URP values to 90 klx at the courtyard's authored intensity of 2.
+    light = {
+        "color": lighting_color(source["m_Color"], white),
+        "intensity": float(source["m_Intensity"]) * 45_000,
+    }
+    kind = source["m_Type"]
+    if kind == "1":
+        light["kind"] = "Sun"
+    elif kind == "0":
+        light.update(
+            kind="Spot",
+            innerCone=math.radians(float(source["m_InnerSpotAngle"]) / 2),
+            outerCone=math.radians(float(source["m_SpotAngle"]) / 2),
+            radius=float(source["m_ShapeRadius"]),
+        )
+    elif kind == "2":
+        light.update(
+            kind="Spot",
+            outerCone=math.pi,
+            radius=float(source["m_ShapeRadius"]),
+        )
+    else:
+        raise ValueError(f"Unsupported Unity Light type {kind}")
+    return {"position": reflect(world[0]), "rotation": rotation(world[1])}, light
+
+
+def authored_fog(settings):
+    mode = settings["m_FogMode"]
+    if mode == "1":
+        # Match 50% transmittance at the original linear fog's midpoint.
+        midpoint = (
+            float(settings["m_LinearFogStart"]) + float(settings["m_LinearFogEnd"])
+        ) / 2
+        density = math.log(2) / midpoint
+    elif mode == "2":
+        density = float(settings["m_FogDensity"])
+    else:
+        raise ValueError(f"Unsupported Unity fog mode {mode}")
+    return {
+        "shape": "Ellipsoid",
+        "density": density,
+        "albedo": lighting_color(settings["m_FogColor"]),
+    }
 
 
 def transform_for(owner, hierarchy):
@@ -193,6 +266,7 @@ def stage_level(number, name, project, assets, dest, authored_forms):
     start = add(reflect(foot), (0, 0.56, 0))
     heading = math.atan2(-axes[2][0], axes[2][2])
     raw = read_records(scene_path)
+    render_settings = next(record.data for record in raw.values() if record.kind == 104)
     player = reference(source, "player")
     if player in records:
         player_root = transform_for(
@@ -304,8 +378,18 @@ def stage_level(number, name, project, assets, dest, authored_forms):
         reference(source, "checkpoint"),
         *(item["fileID"] for item in source.get("earlierCheckpoints", [])),
     }
-    for zone_id in sorted(checkpoint_ids):
-        zone_sensor(zone_id, 1)
+    checkpoint_feedback = {}
+    for number_in_level, zone_id in enumerate(
+        sorted(checkpoint_ids - {"0"}, key=int), 1
+    ):
+        zone_sensor(zone_id, 1, number_in_level)
+        feedback = reference(records[zone_id].data, "feedback")
+        if feedback != "0":
+            root = transform_ids[feedback]
+            checkpoint_feedback[root] = number_in_level
+            # The authored feedback starts hidden and is enabled by GameplayZone.
+            records[feedback].data["m_IsActive"] = "1"
+            movers[root] = ("checkpoint", False, (0, 0, 0))
     hatch = "0"
     plate_door = door_index(reference(source, "door"))
     if spiral:
@@ -332,6 +416,16 @@ def stage_level(number, name, project, assets, dest, authored_forms):
     hatch_owner = (
         reference(records[hatch].data, "m_GameObject") if hatch != "0" else "0"
     )
+    hatch_display = next(
+        (
+            transform_ids[reference(r.data, "m_GameObject")]
+            for r in records.values()
+            if component_name(r) == "AnfieldHatchDisplay"
+        ),
+        None,
+    )
+    if hatch_display is not None:
+        movers[hatch_display] = ("hatch display", False, (0, 0, 0))
     hatch_box = None
 
     counts = Counter()
@@ -369,6 +463,11 @@ def stage_level(number, name, project, assets, dest, authored_forms):
                         model, model_world, part
                     )
             counts["renderers"] += 1
+
+        if mover in checkpoint_feedback or (
+            mover is not None and mover == hatch_display
+        ):
+            continue
 
         lethal = any(
             raw.get("m_EditorClassIdentifier", "").rsplit(".", 1)[-1] == "LethalTrap"
@@ -536,16 +635,22 @@ def stage_level(number, name, project, assets, dest, authored_forms):
         ScriptState={"values": [number, 0, 0, 0, 0, 0, 0, 0]},
     )
     entity(
-        "Unity view", Script=ui_state, ScriptState={"values": [0, 48, 0, 0, 0, 0, 0, 0]}
+        "Unity view",
+        Script=ui_state,
+        ScriptState={"values": [0, 48, 0, 0, 0, 0, heading, 0]},
     )
     entity("Unity attempts", ScriptState={"values": [0, 0, 0, 0, 0, 0, 0, 0]})
     entity(
         "Unity relics",
         Script=ui_state,
-        ScriptState={"values": [0, 5 if spiral else 0, 0, 0, 0, 0, 0, 0]},
+        ScriptState={
+            "values": [0, len(spiral["relics"]) if spiral else 0, 0, 0, 0, 0, 0, 0]
+        },
     )
     entity("Unity route", ScriptState={"values": [0, 0, 0, 0, 0, 0, 0, 0]})
     for mover, (kind, locked, delta) in movers.items():
+        if kind in ("checkpoint", "hatch display"):
+            continue
         index = mover_indices[mover]
         anchor = reflect(scene.world(mover)[0])
         model = {}
@@ -693,16 +798,56 @@ def stage_level(number, name, project, assets, dest, authored_forms):
         Transform=camera_pose,
         VirtualCamera={"priority": 2, "active": 0, "verticalFov": 0.91, "ev100": 13.4},
     )
-    entity(
-        "Sun",
-        Transform=references["sun"]["Transform"],
-        Light=references["sun"]["Light"],
-    )
+    for root, checkpoint_id in checkpoint_feedback.items():
+        if not actor_meshes.get(root):
+            continue
+        anchor = reflect(scene.world(root)[0])
+        feedback_id = write_glb(
+            dest / f"{slug}-checkpoint-{checkpoint_id}.glb", actor_meshes[root], assets
+        )
+        entity(
+            f"Unity checkpoint feedback {checkpoint_id}",
+            Transform={"position": (anchor[0], -200, anchor[2])},
+            Model={"asset": feedback_id},
+            ScriptState={"values": [*anchor, 0, 0, 0, 0, 0]},
+        )
+        counts["checkpoint feedback meshes"] += 1
+    if hatch_display is not None:
+        anchor = reflect(scene.world(hatch_display)[0])
+        display_id = write_glb(
+            dest / f"{slug}-hatch-display.glb", actor_meshes[hatch_display], assets
+        )
+        entity(
+            "Unity lift hatch display",
+            Transform={"position": (anchor[0], -200, anchor[2])},
+            Model={"asset": display_id},
+            ScriptState={"values": [*anchor, 0, 0, 0, 0, 0]},
+        )
+    for record in records.values():
+        if record.kind != 108 or record.data.get("m_Enabled") == "0":
+            continue
+        owner = reference(record.data, "m_GameObject")
+        root = transform_ids[owner]
+        if not scene.active(root):
+            continue
+        pose, light = authored_light(record.data, scene.world(root))
+        entity(records[owner].data["m_Name"], Transform=pose, Light=light)
+        counts["lights"] += 1
+    if render_settings["m_Fog"] == "1":
+        # Enclose the authored map in a finite medium; the sky and sun remain outside it.
+        fog_extent = [(hi - lo) * math.sqrt(3) / 2 + 6 for lo, hi in zip(mins, maxs)]
+        entity(
+            "Unity scene fog",
+            Transform={"position": center, "scale": fog_extent},
+            FogVolume=authored_fog(render_settings),
+        )
     scene_json = {
         "schema_version": 32,
         "resources": {
             "Camera": dict(camera_pose, ev100=13.4),
-            "Environment": {"mode": "Atmosphere"},
+            "Environment": stage_sky(
+                project, refkey(render_settings["m_SkyboxMaterial"]), dest
+            ),
         },
         "entities": bodies,
     }
@@ -721,7 +866,11 @@ def stage_level(number, name, project, assets, dest, authored_forms):
         id=f"dev.balanceball.{slug}",
         title=f"BalanceBall · {NAMES[number]}",
         program=slug,
-        roots=[slug, "unity-hud", "saltworks-fonts"],
+        roots=[
+            *(f"unity-{i}" for i in range(len(NAMES))),
+            "unity-hud",
+            "saltworks-fonts",
+        ],
         start=slug,
         hud="unity-hud",
         fonts="saltworks-fonts",
@@ -740,6 +889,50 @@ def stage_level(number, name, project, assets, dest, authored_forms):
     }
 
 
+def stage_campaign(project, dest):
+    """Reuse the existing Player menu with the three authored scene names."""
+    menu = json.loads(
+        (project.path / "kagami/assets/campaign/campaign-menu.ui.json").read_text()
+    )
+    labels = {
+        "title.heading": "BalanceBall · 原版关卡",
+        "title.new": f"01  {NAMES[0]}",
+        "select-2": f"02  {NAMES[1]}",
+        "select-3": f"03  {NAMES[2]}",
+        "pause.help": "W/S 翻滚 · A/D 转向 · F 换形 · Q/E 镜头 · V 全景",
+    }
+
+    def rename(node):
+        if node.get("id") in labels:
+            node["text"] = labels[node["id"]]
+        for child in node.get("children", []):
+            rename(child)
+
+    rename(menu["root"])
+    for event in menu["dispatch"]:
+        for i in range(len(NAMES)):
+            if event["app"] == f"new.level{i + 1}":
+                event["app"] = f"new.unity-{i}"
+    (dest / "unity-menu.ui.json").write_text(
+        json.dumps(menu, ensure_ascii=False) + "\n"
+    )
+    (dest / "unity-menu.ui.json.meta.json").write_text(
+        json.dumps({"guid": guid("unity-menu")}) + "\n"
+    )
+    game_path = dest.parent.parent / "unity-0.game.json"
+    game = json.loads(game_path.read_text())
+    game.update(
+        id="dev.balanceball.unity-campaign",
+        title="BalanceBall · 原版关卡",
+        program="balanceball-unity",
+        roots=[*game["roots"], "unity-menu"],
+        menu="unity-menu",
+    )
+    game_path.with_name("unity-campaign.game.json").write_text(
+        json.dumps(game, ensure_ascii=False) + "\n"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
@@ -755,6 +948,7 @@ def main():
             stage_level(i, name, project, assets, dest, authored_forms)
             for i, name in enumerate(SOURCE_LEVELS)
         ]
+    stage_campaign(project, dest)
     (args.source_stage.parent / "unity-import-report.json").write_text(
         json.dumps(inventory, ensure_ascii=False, indent=2) + "\n"
     )

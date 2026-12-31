@@ -1,16 +1,16 @@
 # 实机截图索引
 
-截图来自 Kagami Player 在 Linux Wayland 下的实际运行，分辨率为 1600 × 935。 这些截图为原移植构建和原创 Demo 的实机记录；最新固定主线 `64842ce` 的原版六形态版本已完成三关输入回放；未以新截图替换历史画面。
+历史画面来自 Kagami Player 在 Linux Wayland 下的实际运行，分辨率为 1600 × 935。当前灯光画面使用固定主线 `64842ce` 在 Intel Arc B390 上离屏渲染，分辨率为 1920 × 1080。
 
 ## Unity 原图导入
 
 | 关卡 | 画面 |
 | --- | --- |
-| 01 浮空庭院 | [场景全景](unity-level1-overview.jpg) |
-| 02 高处遗迹 | [场景全景](unity-level2-overview.jpg) |
-| 03 螺旋遗迹（安菲尔德） | [球场与环形赛道全景](unity-level3-overview.jpg) |
+| 01 浮空庭院 | [暮色全景](unity-level1-dusk.jpg) · [历史全景](unity-level1-overview.jpg) |
+| 02 高处遗迹 | [暮色全景](unity-level2-dusk.jpg) · [历史全景](unity-level2-overview.jpg) |
+| 03 螺旋遗迹（安菲尔德） | [暮色球场全景](unity-level3-dusk.jpg) · [迷宫锁门和战术板](unity-level3-maze-lighting.jpg) · [灯光阶段全景](unity-level3-lighting-overview.jpg) · [历史全景](unity-level3-overview.jpg) |
 
-![安菲尔德球场和塔体的 Kagami 实机全景](unity-level3-overview.jpg)
+![安菲尔德暮色与环形赛道](unity-level3-dusk.jpg)
 
 ## 《空中航路》原创 Demo
 

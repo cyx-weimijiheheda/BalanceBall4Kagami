@@ -9,8 +9,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdlib>
-#include <iostream>
 #include <fstream>
+#include <iostream>
 #include <numbers>
 #include <span>
 #include <string>
@@ -112,6 +112,44 @@ public:
         return world_.registry()
             .get<ScriptState>(namedEntity(world_.registry(), name))
             ->values.at(slot);
+    }
+
+    [[nodiscard]] Transform entityTransform(std::string_view name) const {
+        const auto& registry = world_.registry();
+        return *registry.get<Transform>(namedEntity(registry, name));
+    }
+
+    // Focused mechanism fixtures can approach authored triggers without replaying
+    // the entire route. The placement is journaled like any other world command.
+    void placeAt(Transform pose) {
+        static_cast<void>(check(world_.apply(kagami::runtime::SetTransform{roller_, pose})));
+    }
+
+    void visitAuthored(std::string_view name) {
+        auto pose = entityTransform(std::string(name) + " body 1");
+        if (name.starts_with("Unity door")) {
+            // Approach the panel from its local +Z side using the actual contact hull.
+            const double yaw = 2 * std::atan2(pose.rotation.y, pose.rotation.w);
+            pose.position.x += .79 * std::sin(yaw);
+            pose.position.z += .79 * std::cos(yaw);
+        }
+        placeAt(pose);
+        for (int step = 0; step < 12; ++step) {
+            tick();
+        }
+    }
+
+    [[nodiscard]] bool authoredRemoved(std::string_view name) const {
+        return entityState(name, 0) == 1 &&
+               entityTransform(std::string(name) + " body 1").position.y < -100;
+    }
+
+    [[nodiscard]] bool authoredVisualVisible(std::string_view name) const {
+        const auto& registry = world_.registry();
+        const auto marker = namedEntity(registry, name);
+        const auto height = registry.get<Transform>(marker)->position.y;
+        const auto authoredHeight = registry.get<ScriptState>(marker)->values[1];
+        return std::abs(height - authoredHeight) < .001;
     }
 
     [[nodiscard]] bool unityOverviewActive() const {
@@ -646,12 +684,21 @@ void verifyLevel3Gate(kagami::runtime::Registry scene, SimulationLibrary& librar
 // preserve the authored start yaw in the roller Transform, matching Unity Place().
 void verifyUnityCourtyard(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
     Run run(scene, library);
-    constexpr std::array<std::array<double, 2>, 12> waypoints{{
-        {-7.5, 11.5}, {-5.8, 11.5}, {11.5, 11.5}, {23, 11.5}, {23, -11}, {9.3, -10.5},
-        {-6.4, -10.5}, {-8.1, -10.5}, {-16.5, -10.5}, {-19.5, -11.5}, {-19.5, 3.6}, {-15, 3.3}}};
+    constexpr std::array<std::array<double, 2>, 12> waypoints{{{-7.5, 11.5},
+                                                               {-5.8, 11.5},
+                                                               {11.5, 11.5},
+                                                               {23, 11.5},
+                                                               {23, -11},
+                                                               {9.3, -10.5},
+                                                               {-6.4, -10.5},
+                                                               {-8.1, -10.5},
+                                                               {-16.5, -10.5},
+                                                               {-19.5, -11.5},
+                                                               {-19.5, 3.6},
+                                                               {-15, 3.3}}};
     std::size_t stage = 0;
     bool pressed = false;
-    int bridgeWait = 60;
+    int bridgeWait = 90;
     for (int tick = 0; tick < 11000; ++tick) {
         ActionState input;
         if (stage == 6 && bridgeWait > 0) {
@@ -685,8 +732,9 @@ void verifyUnityCourtyard(const kagami::runtime::Registry& scene, SimulationLibr
                 ++stage;
                 continue;
             }
-            const double desired = stage == 0 && pos.x < -22 ? -1.23 :
-                (stage == 0 && pos.x < -12 ? -1.57 : std::atan2(pos.x - target[0], pos.z - target[1]));
+            const double desired = stage == 0 && pos.x < -12
+                                       ? -std::numbers::pi / 2 + std::atan((pos.z - 12.45) * .55)
+                                       : std::atan2(pos.x - target[0], pos.z - target[1]);
             const double error = std::remainder(desired - run.heading(), 2 * std::numbers::pi);
             if (std::abs(error) > .06) {
                 input.axes[1] = static_cast<float>(std::clamp(-error * 12, -1., 1.));
@@ -724,13 +772,18 @@ void verifyUnityCourtyard(const kagami::runtime::Registry& scene, SimulationLibr
 void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
     Run run(scene, library);
     int ticks = 0;
+    bool returnedToSummit = false;
     const auto tick = [&](ActionState action = {}) {
+        const double falls = run.entityState("Unity attempts", 0);
         run.tick(action);
+        if (run.entityState("Unity attempts", 0) > falls) {
+            const auto position = run.transform().position;
+            returnedToSummit = std::hypot(position.x - 4.1, position.z + 17.0) < .2 &&
+                               std::abs(position.y - 18.1) < .15;
+        }
         ++ticks;
     };
-    const auto progress = [&](std::size_t slot) {
-        return run.entityState("Unity progress", slot);
-    };
+    const auto progress = [&](std::size_t slot) { return run.entityState("Unity progress", slot); };
     // Use full roll on the authored slopes and bridges, braking only for turns/stops.
     // This follows the normal input route without changing transforms or script state.
     const auto drive = [&](double x, double z, double radius, int limit = 3000) {
@@ -738,7 +791,7 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
             const auto position = run.transform().position;
             const double dx = position.x - x;
             const double dz = position.z - z;
-            if (std::hypot(dx, dz) < radius) {
+            if (std::hypot(dx, dz) < radius || progress(7) != 0) {
                 for (int stop = 0; stop < 24; ++stop) {
                     tick({.held = 32});
                 }
@@ -780,7 +833,7 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
     }
     drive(4, -17, .9);
     drive(29.8, -17, 1.1); // Pendulum gallery and upper converter.
-    convert(4); // Icosahedron spans both authored gaps.
+    convert(4);            // Icosahedron spans both authored gaps.
     drive(57, -17, 1.1, 4000);
     if (progress(6) != 1) {
         fail("The High Ruins far-bank seal did not activate");
@@ -789,8 +842,12 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
     for (int settle = 0; settle < 60; ++settle) {
         tick();
     }
-    if (progress(7) != 1 || run.entityState("Unity attempts", 0) != 0) {
-        fail("The complete High Ruins route must reach its goal without falling");
+    if (progress(7) != 1 || run.entityState("Unity attempts", 0) != 1 || !returnedToSummit) {
+        fail("The High Ruins route must recover at its summit checkpoint and then finish");
+    }
+    if (!run.authoredVisualVisible("Unity checkpoint feedback 1") ||
+        run.authoredVisualVisible("Unity checkpoint feedback 2")) {
+        fail("The original active checkpoint marker did not follow the saved checkpoint");
     }
     tick({.held = 4, .pressed = 4});
     const auto next = kagami::parseGuid("f662d037-7d1d-59be-8b58-db0565ac90d5");
@@ -799,17 +856,20 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
     }
     run.verifyReplay();
     std::cout << "Original High Ruins completed in " << ticks - 1
-              << " ticks with no falls; next level request and journal replay passed\n";
+              << " ticks with one summit checkpoint recovery; next level and replay passed\n";
 }
 
 // Captured from a complete playthrough using only normal input. Replaying the
 // recorded input from the authored spawn prevents a fixture from hiding missing route segments.
 void verifyUnitySpiralRuins(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
     Run run(scene, library);
+    if (run.authoredVisualVisible("Unity lift hatch display")) {
+        fail("The Anfield lift hatch must begin open");
+    }
     std::ifstream input(BALANCEBALL_SPIRAL_REPLAY);
     std::string version;
     std::size_t ticks = 0;
-    if (!(input >> version >> ticks) || version != "BALANCEBALL_ROUTE_V1" || ticks != 39766) {
+    if (!(input >> version >> ticks) || version != "BALANCEBALL_ROUTE_V1" || ticks != 47245) {
         fail("Missing or invalid original Spiral Ruins replay");
     }
     for (std::size_t done = 0; done < ticks;) {
@@ -827,12 +887,281 @@ void verifyUnitySpiralRuins(const kagami::runtime::Registry& scene, SimulationLi
     }
     if (run.entityState("Unity progress", 7) != 1 || run.state(6) != 5 ||
         run.entityState("Unity route", 1) != 1 || run.entityState("Unity route", 2) != 1 ||
-        run.entityState("Unity route", 3) != 1 || run.entityState("Unity attempts", 0) != 11) {
+        run.entityState("Unity route", 3) != 1 || run.entityState("Unity attempts", 0) != 12) {
         fail("Spiral Ruins replay did not complete the original goal and all required flags");
     }
+    if (!run.authoredVisualVisible("Unity lift hatch display")) {
+        fail("The Anfield lift hatch visual did not close after the ascent");
+    }
     run.verifyReplay();
-    std::cout << "Original Spiral Ruins completed in " << ticks
-              << " ticks, 11 checkpoint falls; all route flags and journal replay passed\n";
+    std::cout << "Original Spiral Ruins completed in " << ticks << " ticks, "
+              << run.entityState("Unity attempts", 0)
+              << " checkpoint falls; all route flags and journal replay passed\n";
+}
+
+void verifyUnityCourtyardInventory(const kagami::runtime::Registry& scene,
+                                   SimulationLibrary& library) {
+    Run run(scene, library);
+    run.visitAuthored("Unity door 3");
+    if (run.entityState("Unity door 3", 0) != 0) {
+        fail("The Floating Courtyard optional door opened without its key");
+    }
+    run.visitAuthored("Unity key 4");
+    if (!run.authoredRemoved("Unity key 4") || run.entityState("Unity progress", 3) != 1) {
+        fail("The Floating Courtyard optional key was not collected");
+    }
+    run.visitAuthored("Unity door 3");
+    if (!run.authoredRemoved("Unity door 3") || run.entityState("Unity progress", 3) != 0) {
+        fail("The Floating Courtyard optional lock did not spend the key");
+    }
+    run.verifyReplay();
+    std::cout << "Original Floating Courtyard: optional key, lock and replay passed\n";
+}
+
+void verifyUnityInventory(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run run(scene, library);
+    const auto settle = [&] {
+        for (int step = 0; step < 12; ++step) {
+            run.tick();
+        }
+    };
+    const auto key = [&] { return run.entityState("Unity progress", 3); };
+
+    run.visitAuthored("Unity door 13");
+    if (run.entityState("Unity door 13", 0) != 0 || key() != 0) {
+        fail("The lift door opened without a key");
+    }
+    run.visitAuthored("Unity key 19");
+    if (!run.authoredRemoved("Unity key 19") || key() != 1) {
+        fail("The lift key was not collected");
+    }
+    run.visitAuthored("Unity key 14");
+    if (run.authoredRemoved("Unity key 14") || key() != 1) {
+        fail("A second key was collected while the key slot was occupied");
+    }
+    run.visitAuthored("Unity door 13");
+    if (!run.authoredRemoved("Unity door 13") || key() != 0) {
+        fail("The lift door did not consume one key and remove its collision panel");
+    }
+    run.visitAuthored("Unity key 14");
+    if (!run.authoredRemoved("Unity key 14") || key() != 1) {
+        fail("The optional key was unavailable after spending the first key");
+    }
+    run.visitAuthored("Unity door 9");
+    if (!run.authoredRemoved("Unity door 9") || key() != 0) {
+        fail("The optional lower door did not consume its key");
+    }
+    run.visitAuthored("Unity key 12");
+    run.visitAuthored("Unity door 18");
+    if (!run.authoredRemoved("Unity key 12") || !run.authoredRemoved("Unity door 18") || key() != 0) {
+        fail("The optional upper key and door did not work");
+    }
+    // All five authored relic sensors must be reachable independently of the key slot.
+    for (int i = 23; i <= 27; ++i) {
+        const std::string name = "Unity relic " + std::to_string(i);
+        const auto pose = run.entityTransform(name + " body 1");
+        run.visitAuthored(name);
+        if (!run.authoredRemoved(name) || run.entityState("Unity relics", 0) != i - 22) {
+            std::cerr << name << '\n';
+            fail("An authored relic did not increment the collection exactly once");
+        }
+        run.placeAt(pose);
+        settle();
+        if (run.entityState("Unity relics", 0) != i - 22) {
+            fail("Revisiting a collected relic incremented the counter");
+        }
+    }
+    auto fallen = run.transform();
+    fallen.position.y = -6;
+    run.placeAt(fallen);
+    settle();
+    if (run.entityState("Unity attempts", 0) == 0 ||
+        run.entityState("Unity relics", 0) != 5 || !run.authoredRemoved("Unity door 13")) {
+        fail("A checkpoint fall discarded collected relics or an opened lock");
+    }
+    run.verifyReplay();
+    run.tick({.held = 2, .pressed = 2});
+    if (!run.requests(*kagami::parseGuid("f662d037-7d1d-59be-8b58-db0565ac90d5"))) {
+        fail("R did not request a fresh Spiral Ruins scene");
+    }
+    Run fresh(scene, library);
+    if (fresh.entityState("Unity relics", 0) != 0 ||
+        fresh.entityState("Unity door 13", 0) != 0 ||
+        fresh.entityState("Unity key 19", 0) != 0) {
+        fail("A fresh scene retained inventory or opened doors");
+    }
+    std::cout << "Original Spiral Ruins: three locks, three keys, five relics, fall, "
+                 "restart request and journal replay passed\n";
+}
+
+void verifyUnitySpikes(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run run(scene, library);
+    constexpr std::array<std::string_view, 2> traps{"Unity spikes 2", "Unity spikes 3"};
+    const auto checkPhase = [&](bool extended) {
+        for (const auto trap : traps) {
+            const std::string name(trap);
+            const auto body = run.entityTransform(name + " body 1").position;
+            const auto home = run.entityTransform(name + " body home 1").position;
+            if (run.entityState(trap, 5) != static_cast<double>(extended) ||
+                (extended ? std::abs(body.y - home.y) > .001 : body.y > -100)) {
+                fail("A timed spike trap did not switch collision with its displayed phase");
+            }
+        }
+    };
+    checkPhase(false);
+    for (int i = 0; i < 245; ++i) {
+        run.tick();
+    }
+    checkPhase(true);
+    auto pose = run.entityTransform("Unity spikes 2 body 1");
+    pose.position.y += .5;
+    run.placeAt(pose);
+    for (int i = 0; i < 12; ++i) {
+        run.tick();
+    }
+    if (run.entityState("Unity attempts", 0) != 1) {
+        fail("Contact with extended spikes did not request a checkpoint respawn");
+    }
+    for (int i = 0; i < 60; ++i) {
+        run.tick();
+    }
+    checkPhase(false);
+    run.verifyReplay();
+    std::cout << "Original High Ruins: spike retraction, extension, contact and replay passed\n";
+}
+
+void verifyUnityTrapFloors(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run run(scene, library);
+    const auto spawn = run.transform();
+    const auto touch = [&](std::string_view floor) {
+        auto pose = run.entityTransform(std::string(floor) + " body 1");
+        pose.position.y += .85;
+        run.placeAt(pose);
+        for (int i = 0; i < 12; ++i) {
+            run.tick();
+        }
+        if (run.entityState(std::string(floor) + " home", 3) == 0) {
+            fail("Supporting contact did not arm the authored trap floor");
+        }
+        run.placeAt(spawn);
+        for (int i = 0; i < 60; ++i) {
+            run.tick();
+        }
+        if (run.entityTransform(floor).position.y > -100 ||
+            run.entityTransform(std::string(floor) + " body 1").position.y > -100) {
+            fail("The trap floor visual and body did not drop");
+        }
+    };
+    const auto restored = [&](std::string_view floor) {
+        const std::string name(floor);
+        return std::abs(run.entityTransform(name + " body 1").position.y -
+                        run.entityTransform(name + " body home 1").position.y) < .001;
+    };
+    touch("Unity floor 1");
+    for (int i = 0; i < 130; ++i) {
+        run.tick();
+    }
+    if (!restored("Unity floor 1")) {
+        fail("Recurring trap floor did not return after its authored recovery delay");
+    }
+    touch("Unity floor 2");
+    for (int i = 0; i < 130; ++i) {
+        run.tick();
+    }
+    if (restored("Unity floor 2")) {
+        fail("Nonrecurring trap floor returned without a checkpoint fall");
+    }
+    auto fallen = spawn;
+    fallen.position.y = -6;
+    run.placeAt(fallen);
+    for (int i = 0; i < 12; ++i) {
+        run.tick();
+    }
+    if (!restored("Unity floor 2")) {
+        fail("A checkpoint fall did not restore the authored one-shot trap floor");
+    }
+    run.verifyReplay();
+    std::cout << "Original Spiral Ruins: recurring and one-shot trap floors and replay passed\n";
+}
+
+void verifyUnityCameraDrive(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    for (const float orbitDirection : {-1.0F, 1.0F}) {
+        Run run(scene, library);
+        for (int tick = 0; tick < 30; ++tick) {
+            run.tick();
+        }
+        const auto initial = run.transform().position;
+        const double startHeading = run.heading();
+        ActionState input;
+        input.axes[2] = orbitDirection;
+        for (int tick = 0; tick < 40; ++tick) {
+            run.tick(input);
+        }
+        const double orbit = run.state(5);
+        const double cameraYaw = run.entityState("Unity view", 6) + orbit;
+        input = {};
+        input.axes[0] = 1;
+        for (int tick = 0; tick < 46; ++tick) {
+            run.tick(input);
+        }
+        const auto current = run.transform().position;
+        const double x = current.x - initial.x;
+        const double z = current.z - initial.z;
+        const double forward = -std::sin(cameraYaw) * x - std::cos(cameraYaw) * z;
+        const double sideways = std::cos(startHeading) * x - std::sin(startHeading) * z;
+        if (forward < .35 || sideways * static_cast<double>(orbitDirection) < .15) {
+            std::cerr << "After orbit " << orbitDirection << ", forward " << forward
+                      << ", sideways " << sideways << '\n';
+            fail("Forward input did not follow the new view direction");
+        }
+        if (std::abs(std::remainder(run.state(5) - orbit, 2 * std::numbers::pi)) > .001) {
+            fail("Rolling changed the manually selected camera direction");
+        }
+        run.tick({.held = 64, .pressed = 64});
+        if (run.entityState("Unity view", 7) != 0 || run.state(5) != 0) {
+            fail("C did not restore the normal follow direction");
+        }
+    }
+}
+
+void verifyUnityFall(kagami::runtime::Registry scene, SimulationLibrary& library) {
+    Run turning(scene, library);
+    for (int tick = 0; tick < 30; ++tick) {
+        turning.tick();
+    }
+    const double heading = turning.heading();
+    ActionState steer;
+    steer.axes[1] = 1;
+    for (int tick = 0; tick < 15; ++tick) {
+        turning.tick(steer);
+    }
+    const double yaw = std::remainder(turning.heading() - heading, 2 * std::numbers::pi);
+    if (yaw < -.21 || yaw > -.18) {
+        std::cerr << "Measured yaw: " << yaw << " radians\n";
+        fail("The cube did not turn right at 45 degrees per second");
+    }
+
+    const auto roller = rollerIn(scene);
+    const auto recorded = scene.get<Transform>(roller)->position;
+    auto& checkpoint = scene.get<ScriptState>(roller)->values;
+    checkpoint[2] = 12.56;
+    scene.get<Transform>(roller)->position = {recorded.x, 6, recorded.z};
+    Run fallen(scene, library);
+    fallen.tick();
+    fallen.tick();
+    if (fallen.transform().position.y < 12 ||
+        std::hypot(fallen.transform().position.x - checkpoint[1],
+                   fallen.transform().position.z - checkpoint[3]) > .02) {
+        fail("A drop below the third level checkpoint did not trigger an immediate respawn");
+    }
+
+    scene.get<ScriptState>(namedEntity(scene, "Unity route"))->values[4] = 1;
+    scene.get<ScriptState>(namedEntity(scene, "Unity route"))->values[6] = 1;
+    Run descending(scene, library);
+    descending.tick();
+    if (descending.transform().position.y > 7) {
+        fail("A scripted slide descent should not respawn at the upper checkpoint");
+    }
 }
 
 void verifyUnitySpawn(const kagami::runtime::Registry& scene, SimulationLibrary& library,
@@ -860,14 +1189,23 @@ void verifyUnitySpawn(const kagami::runtime::Registry& scene, SimulationLibrary&
     for (int tick = 0; tick < 12; ++tick) {
         run.tick(orbit);
     }
-    if (run.state(5) < .1) {
-        fail("Q/E did not orbit the original follow camera");
+    const double rightOrbit = std::remainder(run.state(5), 2 * std::numbers::pi);
+    if (rightOrbit < -.21 || rightOrbit > -.17) {
+        fail("E did not orbit the follow camera to the right at the expected rate");
     }
     run.tick({.held = 64, .pressed = 64});
     if (std::abs(run.state(5)) > 1e-4) {
         fail("C did not recenter the original follow camera");
     }
     run.tick({.released = 64});
+    orbit.axes[2] = -1;
+    for (int tick = 0; tick < 12; ++tick) {
+        run.tick(orbit);
+    }
+    const double leftOrbit = std::remainder(run.state(5), 2 * std::numbers::pi);
+    if (leftOrbit < .17 || leftOrbit > .21) {
+        fail("Q did not orbit the follow camera to the left at the expected rate");
+    }
     run.tick({.held = 16, .pressed = 16});
     if (!run.unityOverviewActive()) {
         fail("V did not activate the Unity overview camera");
@@ -891,11 +1229,36 @@ void verifyUnitySpawn(const kagami::runtime::Registry& scene, SimulationLibrary&
 int main(int argc, char** argv) {
     if (argc < 2 || argc > 3) {
         fail("usage: balanceball_lab_test COOKED_ASSETS "
-             "[level1|level2|level3|unity-0|unity-1|unity-2|unity-0-full|unity-1-full|unity-2-full]");
+             "[level1|level2|level3|unity-0|unity-1|unity-2|unity-0-full|unity-1-full|unity-2-"
+             "full|unity-0-inventory|unity-2-inventory|unity-1-traps|unity-2-traps]");
     }
     auto library = check(SimulationLibrary::open(argv[1]));
     if (argc == 3) {
         const std::string_view choice = argv[2];
+        if (choice == "unity-1-traps" || choice == "unity-2-traps") {
+            const bool spiral = choice == "unity-2-traps";
+            const auto* scene = check(library.prefab(*kagami::parseGuid(
+                spiral ? "f662d037-7d1d-59be-8b58-db0565ac90d5"
+                       : "3aec1353-1272-5ada-8c26-134d3dde6e0e")));
+            if (spiral) {
+                verifyUnityTrapFloors(*scene, library);
+            } else {
+                verifyUnitySpikes(*scene, library);
+            }
+            return 0;
+        }
+        if (choice == "unity-0-inventory" || choice == "unity-2-inventory") {
+            const bool spiral = choice == "unity-2-inventory";
+            const auto* scene = check(library.prefab(*kagami::parseGuid(
+                spiral ? "f662d037-7d1d-59be-8b58-db0565ac90d5"
+                       : "cd42acd0-acca-5b29-af88-a61963145f8e")));
+            if (spiral) {
+                verifyUnityInventory(*scene, library);
+            } else {
+                verifyUnityCourtyardInventory(*scene, library);
+            }
+            return 0;
+        }
         if (choice == "unity-0-full" || choice == "unity-1-full" || choice == "unity-2-full") {
             const auto assets = check(kagami::runtime::AssetLibrary::open(argv[1]));
             const auto* source = assets.manifest().findByName(choice.substr(0, 7));
@@ -918,7 +1281,12 @@ int main(int argc, char** argv) {
             if (source == nullptr) {
                 fail("Missing imported Unity scene");
             }
-            verifyUnitySpawn(*check(library.prefab(source->guid)), library, source->guid);
+            const auto* scene = check(library.prefab(source->guid));
+            verifyUnitySpawn(*scene, library, source->guid);
+            if (choice == "unity-2") {
+                verifyUnityCameraDrive(*scene, library);
+                verifyUnityFall(*scene, library);
+            }
             return 0;
         }
         if (choice == "level1" || choice == "level2") {
