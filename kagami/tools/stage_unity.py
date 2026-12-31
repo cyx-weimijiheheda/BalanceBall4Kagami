@@ -225,32 +225,49 @@ def stage_player_forms(project, assets, dest):
         model = write_glb(path, {material: batch}, assets)
         meta = {"guid": model}
         indices = batch.parts[0]
-        volume = abs(
-            sum(
-                dot(batch.positions[a], cross(batch.positions[b], batch.positions[c]))
-                / 6
-                for a, b, c in zip(indices[::3], indices[1::3], indices[2::3])
+        volume = second_moment = 0.0
+        first_moment = (0.0, 0.0, 0.0)
+        # Integrate the inertia of the authored hull, by signed tetrahedra from the origin.
+        for ia, ib, ic in zip(indices[::3], indices[1::3], indices[2::3]):
+            a, b, c = (batch.positions[i] for i in (ia, ib, ic))
+            share = dot(a, cross(b, c)) / 6
+            volume += share
+            first_moment = add(first_moment, scale(add(add(a, b), c), share / 4))
+            second_moment += (
+                share
+                * (
+                    dot(a, a)
+                    + dot(b, b)
+                    + dot(c, c)
+                    + dot(a, b)
+                    + dot(a, c)
+                    + dot(b, c)
+                )
+                / 10
             )
-        )
-        body = {"density": FORM_MASSES[name] / volume}
+        mass = FORM_MASSES[name]
+        center = scale(first_moment, 1 / volume)
+        inertia = (2 * mass / 3) * (second_moment / volume - dot(center, center))
+        body = {"density": mass / abs(volume)}
         if name == "cube":
             body.update(shape="Box", halfExtents=[x / 2, y / 2, z / 2])
         else:
             meta["collision"] = {"mode": "hull"}
             body.update(shape="Collider", collider=FORM_COLLIDERS[name])
         path.with_suffix(".glb.meta.json").write_text(json.dumps(meta) + "\n")
-        forms[name] = (model, body)
+        forms[name] = (model, body, mass, inertia)
     if set(forms) != set(FORM_MASSES):
         raise ValueError("Unity player rig does not contain all six authored colliders")
     return forms
 
 
 def pick_player_form(form, donor, authored_forms):
-    model, body = authored_forms[form]
+    model, body, mass, inertia = authored_forms[form]
     donor["Model"]["asset"] = model
     donor["RigidBody"].pop("radius", None)
     donor["RigidBody"].pop("halfExtents", None)
     donor["RigidBody"].update(body)
+    donor["ScriptState"] = {"values": [mass, inertia, 0, 0, 0, 0, 0, 0]}
     return donor
 
 
@@ -603,8 +620,8 @@ def stage_level(number, name, project, assets, dest, authored_forms):
         collidesWith=32767,
         reportContacts=1,
         sweep="Linear",
-        angularDamping=0.4,
-        linearDamping=0.2,
+        angularDamping=0.3,
+        linearDamping=0.08,
     )
     player = entity(
         "roller",
@@ -690,7 +707,8 @@ def stage_level(number, name, project, assets, dest, authored_forms):
                     2,
                     index,
                     len(parts),
-                    float(controller.get("secondsBeforeDrop", 0.2)),
+                    float(controller.get("secondsBeforeDrop", 0.2))
+                    * (1.2 if spiral else 1),
                     float(controller.get("reappearAfter", 2)),
                     int(controller.get("recurring", 0)),
                     int(controller.get("restoreOnDeath", 0)),

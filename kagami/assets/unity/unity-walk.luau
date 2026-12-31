@@ -10,12 +10,11 @@ local heights = {1.28, .64, 1.28, 1.792, 2.816, 1.28}
 local torque = {15.68,6.65,19.6,142.56,103.95,10.4}
 local footHeight = {0.57,0.19984,0.45456,0.99537,1.71851,0.71519}
 local supportReach = {1.04495,0.64451,0.845,1.315,2.225,0.795}
-local speed = {9,9,9,2.7,4.8,9}
-local response = {.16, .11, .13, 3.0, 2.0, .06}
+-- Fit ordinary rolling for Jolt. Keep the authored downhill allowance separate.
+local spinLimit = {7.65,7.2,7.2,2.7,4.8,7.38}
 local footballMass = .55
-local cameraOrbitRate = math.rad(55)
-local polyhedronStandingTurn, polyhedronRollingTurn = math.rad(45), math.rad(35)
-local footballStandingTurn, footballRollingTurn = math.rad(60), math.rad(45)
+local cameraOrbitRate = math.rad(100)
+local standingTurn, rollingTurn = math.rad(120), math.rad(72)
 local fallFloor, spiralFallDepth = -5, 5
 
 local function angleDelta(target, current)
@@ -323,82 +322,119 @@ function tick(self)
     end
     local form = state[7] + 1
     local aiming = turf and onGround and form == 6
-    local overviewActive = kagami.get(overview, "VirtualCamera").active ~= 0
     local orbit = kagami.axis(2)
     if kagami.pressed(6) then
-        state[6], view[7], view[8] = 0, state[1], 0
-    elseif not aiming and not overviewActive and orbit ~= 0 then
+        state[6], view[7] = 0, state[1]
+    elseif form ~= 6 and kagami.get(overview, "VirtualCamera").active == 0 then
         state[6] = (state[6] - orbit * cameraOrbitRate * kagami.dt) % (2 * math.pi)
-        view[8] = 1
     end
-    local cameraYaw = (view[7] + state[6]) % (2 * math.pi)
-    local relative = view[8] ~= 0 and not overviewActive
-    if onGround and route[5] == 0 then
-        local roll, steer = kagami.axis(0), kagami.axis(1)
-        local stationaryRate = if form == 6 then footballStandingTurn else polyhedronStandingTurn
-        local rollingRate = if form == 6 then footballRollingTurn else polyhedronRollingTurn
-        local step = (if roll == 0 then stationaryRate else rollingRate) * kagami.dt
-        local turn = -steer * step
-        local driveHeading = state[1]
-        local target = cameraYaw
-        if relative and (roll ~= 0 or steer ~= 0) then
-            local lateral = if roll < 0 then -steer else steer
-            target = (cameraYaw - math.atan2(lateral, math.abs(roll))) % (2 * math.pi)
-            turn = math.clamp(angleDelta(target, state[1]), -step, step)
-        end
-        local velocity = kagami.body_velocity(self)
-        if form == 6 and cable and steel then
-            local tx, tz = cable[6], cable[8]
-            local norm = math.sqrt(tx*tx + tz*tz)
-            tx, tz = tx/norm, tz/norm
-            if -math.sin(state[1])*tx - math.cos(state[1])*tz < 0 then tx,tz=-tx,-tz end
-            local sx, sz = tz, -tx
-            local offset = (position[1]-cable[3])*sx + (position[3]-cable[5])*sz
-            local lateral = velocity.linear[1]*sx + velocity.linear[3]*sz
-            local frame = if relative then cameraYaw else state[1]
-            local right = math.cos(frame)*sx - math.sin(frame)*sz
-            local correction = 5.5*steer*math.sign(right) - 6.5*lateral - math.clamp(offset*32,-7,7)
-            local impulse = footballMass * kagami.dt * correction
-            kagami.impulse(self,{sx*impulse,0,sz*impulse})
-            local desired = math.atan2(-tx,-tz)
-            local error = angleDelta(desired, state[1])
-            state[1] = (state[1] + math.clamp(error, -step, step)) % (2 * math.pi)
-            driveHeading = state[1]
-            if relative and math.cos(angleDelta(driveHeading, cameraYaw)) < 0 then
-                roll = -roll
+    if form == 6 then
+        state[8] = math.clamp(state[8] + orbit * 60 * kagami.dt, 0, 90)
+    end
+
+    local dt = kagami.dt
+    local roll, steer = kagami.axis(0), kagami.axis(1)
+    local velocity = kagami.body_velocity(self)
+    local vx, vy, vz = table.unpack(velocity.linear)
+    local wx, wy, wz = table.unpack(velocity.angular)
+    if form == 6 and onGround and vy <= 0 then
+        route[1] = 0
+    end
+    local downhill = 0
+    local horizontalSpeed = math.sqrt(vx * vx + vz * vz)
+    if onGround and route[5] == 0 and horizontalSpeed > .2 then
+        local ground = kagami.raycast(position, {0,-1,0}, 2 * footHeight[form] + .1, {groups=1, ignore=self})
+        if ground then
+            local nx, nz = ground.normal[1], ground.normal[3]
+            if roll * (-math.sin(state[1]) * nx - math.cos(state[1]) * nz) >= 0 then
+                downhill = math.clamp(((vx * nx + vz * nz) / horizontalSpeed - .1) / .55, 0, 1)
             end
-        else
-            if turn ~= 0 and (form == 6 or kagami.turn_body(self, turn)) then
-                state[1] = (state[1] + turn) % (2 * math.pi)
+        end
+    end
+    local blendRate = if downhill > view[8] then 4 else 2
+    view[8] += math.clamp(downhill - view[8], -blendRate * dt, blendRate * dt)
+
+    if route[5] == 0 then
+        local dynamics = kagami.get(formSource(state[7]), "ScriptState").values
+        local mass, inertia = dynamics[1], dynamics[2]
+        local linearLoss = .37 * (1 - view[8])
+        local angularLoss = 1.9 * (1 - view[8])
+        local turn, axial, x, z = 0, 0, 0, 0
+        if onGround then
+            local step = (if roll == 0 then standingTurn else rollingTurn) * dt
+            if form == 6 and cable and steel then
+                local tx, tz = cable[6], cable[8]
+                local norm = math.sqrt(tx*tx + tz*tz)
+                tx, tz = tx/norm, tz/norm
+                if -math.sin(state[1])*tx - math.cos(state[1])*tz < 0 then tx,tz=-tx,-tz end
+                local sx, sz = tz, -tx
+                local offset = (position[1]-cable[3])*sx + (position[3]-cable[5])*sz
+                local lateral = vx*sx + vz*sz
+                local right = math.cos(state[1])*sx - math.sin(state[1])*sz
+                local correction = 5.5*steer*math.sign(right) - 6.5*lateral - math.clamp(offset*32,-7,7)
+                kagami.impulse(self, {sx*mass*dt*correction,0,sz*mass*dt*correction})
+                state[1] = (state[1] + math.clamp(angleDelta(math.atan2(-tx,-tz), state[1]), -step, step)) % (2 * math.pi)
+            elseif steer ~= 0 then
+                local requested = -steer * step
+                if kagami.turn_body(self, requested) then
+                    turn = requested
+                    state[1] = (state[1] + turn) % (2 * math.pi)
+                    linearLoss += if roll == 0 then 12 else 1.2
+                end
             end
-            driveHeading = if relative and roll ~= 0 then target else state[1]
+
+            x, z = -math.cos(state[1]), math.sin(state[1])
+            if roll ~= 0 and steer == 0 then
+                local lateral = vx*x + vz*z
+                local correction = -mass * lateral * (1 - math.exp(-4 * dt))
+                kagami.impulse(self, {x*correction,0,z*correction})
+            end
+            if roll ~= 0 then
+                axial = torque[form] * roll * dt * (if steer == 0 then 1 else .72)
+            end
         end
-        if aiming then
-            state[8] = math.clamp(state[8] + kagami.axis(2) * 60 * kagami.dt, 0, 90)
-        end
+
         if aiming and kagami.pressed(3) then
+            route[1] = 1
             local angle = math.rad(state[8])
             local launchSpeed = math.sqrt(9.81 * 20)
             local horizontal = launchSpeed * math.cos(angle)
+            -- Linear impulses are applied before the queued yaw.
+            local heading = state[1] - turn
             kagami.impulse(self, {
-                footballMass * (-math.sin(state[1]) * horizontal - velocity.linear[1]),
-                footballMass * (launchSpeed * math.sin(angle) - velocity.linear[2]),
-                footballMass * (-math.cos(state[1]) * horizontal - velocity.linear[3]),
+                footballMass * (-math.sin(heading) * horizontal - vx),
+                footballMass * (launchSpeed * math.sin(angle) - vy),
+                footballMass * (-math.cos(heading) * horizontal - vz),
             })
-        elseif kagami.held(5) then
-            kagami.impulse(self, {-.9 * velocity.linear[1], 0, -.9 * velocity.linear[3]})
         else
-            local x, z = -math.cos(driveHeading), math.sin(driveHeading)
-            local along = x * velocity.angular[1] + z * velocity.angular[3]
-            local cap = torque[form] * kagami.dt
-            local drive = math.clamp((speed[form] * roll - along) * response[form], -cap, cap)
-            kagami.angular_impulse(self, {x * drive, 0, z * drive})
+            if form == 6 and route[1] ~= 0 then
+                linearLoss = 0
+            end
+            local linear = -mass * (1 - math.exp(-linearLoss * dt))
+            if kagami.held(5) and onGround then
+                linear = -mass * (1 - math.exp(-35 * dt))
+                axial = 0
+            end
+            kagami.impulse(self, {linear*vx,0,linear*vz})
+
+            local cosine, sine = math.cos(turn), math.sin(turn)
+            wx, wz = cosine*wx + sine*wz, -sine*wx + cosine*wz
+            local damping = math.exp(-angularLoss * dt)
+            local nx, ny, nz = wx*damping + x*axial/inertia, wy*damping, wz*damping + z*axial/inertia
+            local limit = spinLimit[form]
+            if progress[1] == 2 and touched[17] and (form == 1 or form == 6) then
+                -- The authored collapsing spans were timed for the original 9 rad/s limit.
+                limit = 9
+            end
+            local maxSpin = limit + 18 * view[8]
+            local cap = math.max(1, math.sqrt(nx*nx + ny*ny + nz*nz) / maxSpin)
+            kagami.angular_impulse(self, {
+                inertia * (nx/cap - wx), inertia * (ny/cap - wy), inertia * (nz/cap - wz),
+            })
         end
     end
-    if view[8] == 0 then
-        local difference = angleDelta(state[1], view[7])
-        view[7] = (view[7] + difference * (1 - math.exp(-8 * kagami.dt))) % (2 * math.pi)
-    end
+    local difference = angleDelta(state[1], view[7])
+    view[7] = (view[7] + difference * (1 - math.exp(-8 * dt))) % (2 * math.pi)
     local reach, height = reaches[form], heights[form]
     kagami.set(kagami.find("Unity follow camera"), "CameraRig", {
         yaw = view[7] + state[6], pitch = math.atan2(height, reach),

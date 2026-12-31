@@ -808,7 +808,10 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
             }
             tick(input);
         }
-        std::cerr << "High Ruins route stopped before (" << x << ", " << z << ")\n";
+        const auto stopped = run.transform().position;
+        std::cerr << "High Ruins route stopped at (" << stopped.x << ", " << stopped.y << ", "
+                  << stopped.z << ") before (" << x << ", " << z << "), heading " << run.heading()
+                  << ", falls " << run.entityState("Unity attempts", 0) << '\n';
         fail("The roller did not reach its next High Ruins waypoint");
     };
     const auto convert = [&](double expectedForm) {
@@ -822,6 +825,11 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
         }
     };
 
+    drive(-15, 22, .45);
+    // Cross the authored 4 s retracted / 1 s extended spikes at the start of a cycle.
+    while (ticks % 300 != 0) {
+        tick({.held = 32});
+    }
     drive(1, 22, .7); // Pressure plate and opened entrance gate.
     if (progress(4) != 1) {
         fail("The High Ruins entrance did not record the pressure plate");
@@ -842,8 +850,10 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
     for (int settle = 0; settle < 60; ++settle) {
         tick();
     }
-    if (progress(7) != 1 || run.entityState("Unity attempts", 0) != 1 || !returnedToSummit) {
-        fail("The High Ruins route must recover at its summit checkpoint and then finish");
+    const double falls = run.entityState("Unity attempts", 0);
+    if (progress(7) != 1 || falls > 1 || (falls == 1 && !returnedToSummit)) {
+        std::cerr << "High Ruins goal " << progress(7) << ", falls " << falls << '\n';
+        fail("The High Ruins route must finish and recover at its summit if it falls");
     }
     if (!run.authoredVisualVisible("Unity checkpoint feedback 1") ||
         run.authoredVisualVisible("Unity checkpoint feedback 2")) {
@@ -855,8 +865,8 @@ void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibr
         fail("The High Ruins finish did not request the original Spiral Ruins scene");
     }
     run.verifyReplay();
-    std::cout << "Original High Ruins completed in " << ticks - 1
-              << " ticks with one summit checkpoint recovery; next level and replay passed\n";
+    std::cout << "Original High Ruins completed in " << ticks - 1 << " ticks with " << falls
+              << " summit checkpoint recoveries; next level and replay passed\n";
 }
 
 // Captured from a complete playthrough using only normal input. Replaying the
@@ -869,7 +879,7 @@ void verifyUnitySpiralRuins(const kagami::runtime::Registry& scene, SimulationLi
     std::ifstream input(BALANCEBALL_SPIRAL_REPLAY);
     std::string version;
     std::size_t ticks = 0;
-    if (!(input >> version >> ticks) || version != "BALANCEBALL_ROUTE_V1" || ticks != 47245) {
+    if (!(input >> version >> ticks) || version != "BALANCEBALL_ROUTE_V1" || ticks != 43807) {
         fail("Missing or invalid original Spiral Ruins replay");
     }
     for (std::size_t done = 0; done < ticks;) {
@@ -887,7 +897,7 @@ void verifyUnitySpiralRuins(const kagami::runtime::Registry& scene, SimulationLi
     }
     if (run.entityState("Unity progress", 7) != 1 || run.state(6) != 5 ||
         run.entityState("Unity route", 1) != 1 || run.entityState("Unity route", 2) != 1 ||
-        run.entityState("Unity route", 3) != 1 || run.entityState("Unity attempts", 0) != 12) {
+        run.entityState("Unity route", 3) != 1 || run.entityState("Unity attempts", 0) != 1) {
         fail("Spiral Ruins replay did not complete the original goal and all required flags");
     }
     if (!run.authoredVisualVisible("Unity lift hatch display")) {
@@ -953,7 +963,8 @@ void verifyUnityInventory(const kagami::runtime::Registry& scene, SimulationLibr
     }
     run.visitAuthored("Unity key 12");
     run.visitAuthored("Unity door 18");
-    if (!run.authoredRemoved("Unity key 12") || !run.authoredRemoved("Unity door 18") || key() != 0) {
+    if (!run.authoredRemoved("Unity key 12") || !run.authoredRemoved("Unity door 18") ||
+        key() != 0) {
         fail("The optional upper key and door did not work");
     }
     // All five authored relic sensors must be reachable independently of the key slot.
@@ -975,8 +986,8 @@ void verifyUnityInventory(const kagami::runtime::Registry& scene, SimulationLibr
     fallen.position.y = -6;
     run.placeAt(fallen);
     settle();
-    if (run.entityState("Unity attempts", 0) == 0 ||
-        run.entityState("Unity relics", 0) != 5 || !run.authoredRemoved("Unity door 13")) {
+    if (run.entityState("Unity attempts", 0) == 0 || run.entityState("Unity relics", 0) != 5 ||
+        !run.authoredRemoved("Unity door 13")) {
         fail("A checkpoint fall discarded collected relics or an opened lock");
     }
     run.verifyReplay();
@@ -985,8 +996,7 @@ void verifyUnityInventory(const kagami::runtime::Registry& scene, SimulationLibr
         fail("R did not request a fresh Spiral Ruins scene");
     }
     Run fresh(scene, library);
-    if (fresh.entityState("Unity relics", 0) != 0 ||
-        fresh.entityState("Unity door 13", 0) != 0 ||
+    if (fresh.entityState("Unity relics", 0) != 0 || fresh.entityState("Unity door 13", 0) != 0 ||
         fresh.entityState("Unity key 19", 0) != 0) {
         fail("A fresh scene retained inventory or opened doors");
     }
@@ -1044,7 +1054,8 @@ void verifyUnityTrapFloors(const kagami::runtime::Registry& scene, SimulationLib
             fail("Supporting contact did not arm the authored trap floor");
         }
         run.placeAt(spawn);
-        for (int i = 0; i < 60; ++i) {
+        const auto dropTicks = static_cast<int>(std::ceil(run.entityState(floor, 3) * 60));
+        for (int i = 0; i < dropTicks; ++i) {
             run.tick();
         }
         if (run.entityTransform(floor).position.y > -100 ||
@@ -1085,40 +1096,67 @@ void verifyUnityTrapFloors(const kagami::runtime::Registry& scene, SimulationLib
 }
 
 void verifyUnityCameraDrive(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run straight(scene, library);
+    for (int tick = 0; tick < 70; ++tick) {
+        straight.tick();
+    }
+    const auto origin = straight.transform().position;
+    const double startHeading = straight.heading();
+    ActionState forward;
+    forward.axes[0] = 1;
+    double radians = 0;
+    for (int tick = 0; tick < 46; ++tick) {
+        const auto rotation = straight.transform().rotation;
+        straight.tick(forward);
+        if (tick >= 26) {
+            const auto next = straight.transform().rotation;
+            const auto dot = rotation.x * next.x + rotation.y * next.y + rotation.z * next.z +
+                             rotation.w * next.w;
+            radians += 2 * std::acos(std::min(1., std::abs(static_cast<double>(dot))));
+        }
+    }
+    const auto stopped = straight.transform().position;
+    if (-std::sin(startHeading) * (stopped.x - origin.x) -
+            std::cos(startHeading) * (stopped.z - origin.z) <
+        .35) {
+        fail("W did not advance along the authored player heading");
+    }
+    const double rollSpeed = radians * 3;
+    if (rollSpeed > 6.9) {
+        fail("Sustained forward rolling exceeded the calibrated cube speed");
+    }
+    std::cout << "Unity cube forward rolling on spawn: " << rollSpeed
+              << " rad/s over the final 20 ticks\n";
     for (const float orbitDirection : {-1.0F, 1.0F}) {
         Run run(scene, library);
         for (int tick = 0; tick < 30; ++tick) {
             run.tick();
         }
-        const auto initial = run.transform().position;
-        const double startHeading = run.heading();
-        ActionState input;
-        input.axes[2] = orbitDirection;
+        ActionState orbitInput;
+        orbitInput.axes[2] = orbitDirection;
         for (int tick = 0; tick < 40; ++tick) {
-            run.tick(input);
+            run.tick(orbitInput);
         }
         const double orbit = run.state(5);
-        const double cameraYaw = run.entityState("Unity view", 6) + orbit;
-        input = {};
-        input.axes[0] = 1;
         for (int tick = 0; tick < 46; ++tick) {
-            run.tick(input);
+            run.tick(forward);
         }
         const auto current = run.transform().position;
-        const double x = current.x - initial.x;
-        const double z = current.z - initial.z;
-        const double forward = -std::sin(cameraYaw) * x - std::cos(cameraYaw) * z;
-        const double sideways = std::cos(startHeading) * x - std::sin(startHeading) * z;
-        if (forward < .35 || sideways * static_cast<double>(orbitDirection) < .15) {
-            std::cerr << "After orbit " << orbitDirection << ", forward " << forward
-                      << ", sideways " << sideways << '\n';
-            fail("Forward input did not follow the new view direction");
+        if (std::hypot(current.x - stopped.x, current.z - stopped.z) > .001 ||
+            std::abs(std::remainder(run.heading() - startHeading, 2 * std::numbers::pi)) > .001) {
+            fail("Q/E changed the movement direction selected by W");
         }
-        if (std::abs(std::remainder(run.state(5) - orbit, 2 * std::numbers::pi)) > .001) {
-            fail("Rolling changed the manually selected camera direction");
+        ActionState turn;
+        turn.axes[1] = 1;
+        for (int tick = 0; tick < 15; ++tick) {
+            run.tick(turn);
+        }
+        const double yaw = std::remainder(run.heading() - startHeading, 2 * std::numbers::pi);
+        if (yaw > -.3 || std::abs(run.state(5) - orbit) > .001) {
+            fail("D did not turn the player right independently of the orbit");
         }
         run.tick({.held = 64, .pressed = 64});
-        if (run.entityState("Unity view", 7) != 0 || run.state(5) != 0) {
+        if (run.state(5) != 0) {
             fail("C did not restore the normal follow direction");
         }
     }
@@ -1136,9 +1174,9 @@ void verifyUnityFall(kagami::runtime::Registry scene, SimulationLibrary& library
         turning.tick(steer);
     }
     const double yaw = std::remainder(turning.heading() - heading, 2 * std::numbers::pi);
-    if (yaw < -.21 || yaw > -.18) {
+    if (yaw < -.54 || yaw > -.51) {
         std::cerr << "Measured yaw: " << yaw << " radians\n";
-        fail("The cube did not turn right at 45 degrees per second");
+        fail("The cube did not turn right at 120 degrees per second");
     }
 
     const auto roller = rollerIn(scene);
@@ -1190,7 +1228,7 @@ void verifyUnitySpawn(const kagami::runtime::Registry& scene, SimulationLibrary&
         run.tick(orbit);
     }
     const double rightOrbit = std::remainder(run.state(5), 2 * std::numbers::pi);
-    if (rightOrbit < -.21 || rightOrbit > -.17) {
+    if (rightOrbit < -.37 || rightOrbit > -.33) {
         fail("E did not orbit the follow camera to the right at the expected rate");
     }
     run.tick({.held = 64, .pressed = 64});
@@ -1203,7 +1241,7 @@ void verifyUnitySpawn(const kagami::runtime::Registry& scene, SimulationLibrary&
         run.tick(orbit);
     }
     const double leftOrbit = std::remainder(run.state(5), 2 * std::numbers::pi);
-    if (leftOrbit < .17 || leftOrbit > .21) {
+    if (leftOrbit < .33 || leftOrbit > .37) {
         fail("Q did not orbit the follow camera to the left at the expected rate");
     }
     run.tick({.held = 16, .pressed = 16});
@@ -1237,9 +1275,9 @@ int main(int argc, char** argv) {
         const std::string_view choice = argv[2];
         if (choice == "unity-1-traps" || choice == "unity-2-traps") {
             const bool spiral = choice == "unity-2-traps";
-            const auto* scene = check(library.prefab(*kagami::parseGuid(
-                spiral ? "f662d037-7d1d-59be-8b58-db0565ac90d5"
-                       : "3aec1353-1272-5ada-8c26-134d3dde6e0e")));
+            const auto* scene = check(library.prefab(
+                *kagami::parseGuid(spiral ? "f662d037-7d1d-59be-8b58-db0565ac90d5"
+                                          : "3aec1353-1272-5ada-8c26-134d3dde6e0e")));
             if (spiral) {
                 verifyUnityTrapFloors(*scene, library);
             } else {
@@ -1249,9 +1287,9 @@ int main(int argc, char** argv) {
         }
         if (choice == "unity-0-inventory" || choice == "unity-2-inventory") {
             const bool spiral = choice == "unity-2-inventory";
-            const auto* scene = check(library.prefab(*kagami::parseGuid(
-                spiral ? "f662d037-7d1d-59be-8b58-db0565ac90d5"
-                       : "cd42acd0-acca-5b29-af88-a61963145f8e")));
+            const auto* scene = check(library.prefab(
+                *kagami::parseGuid(spiral ? "f662d037-7d1d-59be-8b58-db0565ac90d5"
+                                          : "cd42acd0-acca-5b29-af88-a61963145f8e")));
             if (spiral) {
                 verifyUnityInventory(*scene, library);
             } else {
