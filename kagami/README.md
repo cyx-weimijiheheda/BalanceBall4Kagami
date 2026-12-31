@@ -1,20 +1,58 @@
-# BalanceBall · 空中航路
+# BalanceBall4Kagami 构建与验收
 
-## 三关 Demo
+## Unity 原图导入
 
-在游戏仓库根目录启动主菜单。
+按 Unity [构建清单](../ProjectSettings/EditorBuildSettings.asset) 读取三张正式场景，展开预制体和父子变换，将原网格、材质、贴图和 BoxCollider、MeshCollider 数据转换为 Kagami 资产。第三关读取当前的安菲尔德版场景。场馆和赛道来自场景引用的原资产。
+
+| 关卡 | Unity 场景 | 启动目标 |
+| --- | --- | --- |
+| 浮空庭院 | [L001_FloatingCourtyard.unity](../Assets/Scenes/L001_FloatingCourtyard.unity) | `balanceball_play_unity_level1` |
+| 高处遗迹 | [L002_HighRuins.unity](../Assets/Scenes/L002_HighRuins.unity) | `balanceball_play_unity_level2` |
+| 螺旋遗迹 | [L003_SpiralRuins.unity](../Assets/Scenes/L003_SpiralRuins.unity) | `balanceball_play_unity_level3` |
+
+在仓库根目录配置 `lab` 后，运行 `cmake --build build/lab --target balanceball_play_unity_level3`。原图导入需要 CMake 选中的 Python 能加载 PyYAML，并需要 PATH 上的 Assimp CLI 读取 FBX。系统 Python 已安装 PyYAML 而构建使用其他解释器时，可在配置时指定 `-DPython3_EXECUTABLE=/usr/bin/python3`。
+
+导入资产写入 `build/lab/unity/assets`，不入库。同目录上一级的 `unity-import-report.json` 记录了场景来源、坐标范围、出生点和机关对象。第三关的原始路线见 [场景规划](../docs/第三关.md)，实机画面见 [截图索引](../docs/screenshots/README.md)。
+
+### 原图操作
+
+| 按键 | 操作 |
+| --- | --- |
+| W / S、A / D | 向前或向后翻滚、左右转向 |
+| F | 在原场景的转换区换形 |
+| Q / E | 左右环绕镜头。足球在发射区瞄准时分别降低、升高仰角 |
+| Space | 以足球形态在发射区接地时发射 |
+| C | 清除环绕角，镜头回到球的朝向 |
+| 左 Shift | 接地刹车 |
+| V | 切换跟随和全景镜头 |
+| R | 重新加载当前关卡 |
+
+### 原图验收
+
+已在 Kagami `64842ce` 上实机加载三张原图，B390 / Mesa ANV 26.3.2 的 Vulkan Sync 冒烟三关均正常退出且无校验诊断。下列无窗口命令分别检查三关的原出生点碰撞、前进输入、Q/E 环绕、C 回正、V 切镜、R 请求重开本关和逐 tick 回放。
 
 ```sh
-cmake --preset lab -DCMAKE_CXX_COMPILER=clang++
-cmake --build --preset lab
-cmake --build build/lab --target balanceball_play_campaign
+cmake --build build/lab --target balanceball_unity_assets balanceball_lab_test
+for map in unity-0 unity-1 unity-2; do
+    build/lab/balanceball_lab_test build/lab/unity/assets "$map" || exit
+done
 ```
 
-- **赤岩渡口** · 开启继电器、越过石桥，再沿坡道到达出口。
-- **潮汐泵站** · 绕过推杆，在两处青色台发射过沟，再爬上泵站出口。
-- **盐场信标** · 穿越窄桥、换成立方体开启铜闸、弹射过沟并从高台返回回收槽。
+原场景的检查点、换形区、草皮、钥匙门、遗物、摆锤和部分踏板已接入运行时。六种形态使用原 Unity 碰撞网格/盒体、实际尺寸和源代码里的质量，保留出生朝向；转换时按形态支撑高度处理，避免同一 tick 重复提交姿态。部分渲染材质仍用临时默认材质。
 
-菜单可直接选关。通关前两关后按 E 可进入下一关。游戏中按 Esc 打开暂停菜单，可继续、调整画质、渲染比例和垂直同步，或返回选关。
+完整三关输入回归（从原出生点、未预置进度）：
+
+```sh
+for map in unity-0-full unity-1-full unity-2-full; do
+    build/lab/balanceball_lab_test build/lab/unity/assets "$map" || exit
+done
+```
+
+第一关 3311 tick，第二关 3767 tick，均零坠落、实际终点和下一关请求正确。第三关 39766 tick、11 次真实检查点重试；经过四圈、双层迷宫钥匙、真实锁门、升层、八次草皮跳跃、攀岩、双钢丝、最后上升钢丝、塔顶和滑道，实际触发足球终点及三个必需进度。三者均逐 tick 回放一致。`kagami/tests/unity-2-replay.txt` 为实际通关记录的输入（连续相同输入合并），通过 `unity-2-full` 从原出生点执行并核对最终状态。尚未覆盖所有可选路线、实体 Windows GPU、HDR 和 GPU-assisted validation。
+
+## 《空中航路》原创 Demo
+
+在仓库根目录配置 `lab` 后，运行 `cmake --build build/lab --target balanceball_play_campaign`。主菜单可选择赤岩渡口、潮汐泵站和盐场信标。前两关通关后按 E 进入下一关，关内按 Esc 打开暂停和画面设置。[原创 Demo 截图](../docs/screenshots/README.md#空中航路原创-demo)
 
 ### 场景贴图
 
@@ -39,9 +77,9 @@ cmake --build build/lab --target balanceball_play_campaign
 
 ## Linux 构建和试玩
 
-需要 CMake 3.30 或更新版本、Ninja、Python 3、C++23 编译器，以及 Kagami 的 Wayland 构建依赖。窗口试玩需要支持 Kagami Vulkan 特性的 GPU 和正在运行的 Wayland 会话。
+需要 CMake 3.30+、Ninja、Git、Python 3、Clang 19+ 或 GCC 14+。Linux 需要 Wayland Client、Wayland Protocols、xkbcommon、libdecor、libudev、PipeWire 和 ALSA 的开发包，以及 `wayland-scanner`。窗口试玩需要支持 Vulkan 1.4、硬件光线查询和 mesh shader 的 GPU，以及正在运行的 Wayland 会话。
 
-默认下载 Kagami 上游提交 `2b7b06e4` 对应的公开源码快照，校验 SHA-256 后应用 [仓库内补丁](engine/airways.patch)。以下命令从游戏仓库根目录运行。
+首次配置需要联网。默认下载 Kagami 官方主线提交 `64842ce1f6434ed97d9a58255254a2f482cf037c` 的公开源码快照并校验 SHA-256，不再应用 [历史兼容补丁](engine/airways.patch)。命名关卡启动和 Luau 刚体控制已由上游 #549、#550 提供。旧构建可保留；切换时建议使用新的构建目录。以下命令从游戏仓库根目录运行。
 
 ```sh
 cmake --preset lab -DCMAKE_CXX_COMPILER=clang++
@@ -49,32 +87,40 @@ cmake --build --preset lab
 cmake --build build/lab --target balanceball_play
 ```
 
-已有包含相同补丁的本地 Kagami checkout 时，可以用 `-DBALANCEBALL_KAGAMI_SOURCE=/path/to/Kagami` 指向提交 `64ae253b586b34c1869b4ed6ac2605c5d0dc7a07`。构建会编译 Player 和 cooker，再将原创素材烘焙到 `build/lab/assets`。
+已有官方 Kagami checkout 时，可以用 `-DBALANCEBALL_KAGAMI_SOURCE=/path/to/Kagami` 指向同一固定提交 `64842ce1f6434ed97d9a58255254a2f482cf037c`。两种配置使用同一源码；构建会编译 Player 和 cooker，再将原创素材烘焙到 `build/lab/assets`。
 
-## 无窗口验收
+## 实验场与原创 Demo 验收
 
 ```sh
 ctest --test-dir build/lab -V
 ```
 
-测试从烘焙场景启动，检查翻滚、带速转向、墙边拒绝转向、重置和换形时保持下落动量。每个用例都会将输入写入命令日志，从同一快照回放，并比对逐 tick 状态哈希。
+最新固定主线上的四项 CTest 均通过。测试从烘焙场景启动，检查翻滚、带速转向、墙边拒绝转向、重置和换形时保持下落动量。每个用例都会将输入写入命令日志，从同一快照回放，并比对逐 tick 状态哈希。
 
 长坡测试在坡脚让选定形态静置，再持续输入前进。多面体须在 12 秒模拟时间内进入坡顶区域。立方体重复同一输入，记录登顶时间和最大回滑距离。
 
-## 第三关 · 盐场信标
+## 原创 Demo 第三关 · 盐场信标
 
 ```sh
 cmake --build build/lab --target balanceball_play_level3
 ```
 
-这是一张从盐场平台通到回收槽的独立关卡。沿主线爬上进水廊，在橙色继电器旁按 E 开门，走过两段窄桥，再在压机台换成立方体，按 E 解锁下一段。穿过移动推杆后，在青色台换回多面体，朝对岸按 Space 发射。登上信标台后按 E 开启下行槽，滚过回收区即可通关。
+盐场信标的可玩场地横向约 80 米，东侧迷宫 52 × 42 米，最高档案台离出生平台约 44 米。
+
+1. 开启进水闸，走过双钢丝、停靠台和单钢丝。钢丝本身提供支撑，停靠台有重试点。开压机闸后从草皮飞过水道。
+2. 在东侧地面的青色标记处进入过滤迷宫。入口分成南侧过滤室和北侧炉房两线。南线沿小房间的侧门穿行，北线经过会来回移动的炉房推杆，两线在东侧并回。侧巷里有遗物岔路，也有隔着墙能望见钥匙房的死路。拿到钥匙后，南侧两道回程门和登顶后的高抛井解锁。
+3. 换足球，以约 78° 发射到高层接球台。向东可走三段折返坡到档案台。主线从接球台向前落回盐场，越过末段盐渠，进回收门前换回足球。
+
+五件青色遗物分别布置在入口支路、钢丝停靠台、东侧迷宫的两处侧廊和高处档案台。接触就会收集，HUD 显示本轮数量。检查点重生保留遗物，按 R 重开时清空。遗物计数独立于钥匙和通关。
 
 | 键 | 第三关操作 |
 | --- | --- |
 | W / S、A / D | 翻滚、转向 |
-| F | 切换形态。压机台和弹射台可以停下并抬升以留出换形空间 |
+| F | 在转换站换成门架标示的形态 |
 | E | 操作当前航段的继电器 |
-| Space | 在青色弹射台用多面体形态发射 |
+| Q / E | 足球在青色草皮上时，Q 降低仰角，E 升高仰角。其他形态用 Q/E 环绕镜头 |
+| C | 清除环绕角，镜头回到球的朝向 |
+| Space | 足球接地并处于青色草皮内时发射 |
 | 左 Shift | 接地刹车 |
 | V | 全景 / 跟随镜头 |
 | R | 从头重开，清除本轮进度 |
@@ -85,4 +131,4 @@ cmake --build build/lab --target balanceball_play_level3
 ctest --test-dir build/lab -R balanceball.level3 -V
 ```
 
-这项测试从出生点按正常动作输入走完整关，逐 tick 比对回放状态哈希，并检查终点防跳关、落回发射台重试、检查点和重开请求。
+这项测试从出生点按正常动作输入走完整关，逐 tick 比对回放状态哈希，并检查指定换形、井道升层、草皮起跳、终点防跳关和重开请求。

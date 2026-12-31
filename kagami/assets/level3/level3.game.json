@@ -67,6 +67,20 @@
       "bindings": [
         "key:left_shift"
       ]
+    },
+    {
+      "name": "elevation",
+      "kind": "axis",
+      "bindings": [
+        "key_axis:q,e"
+      ]
+    },
+    {
+      "name": "camera_center",
+      "kind": "button",
+      "bindings": [
+        "key:c"
+      ]
     }
   ]
 }

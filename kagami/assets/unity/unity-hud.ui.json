@@ -1,0 +1,53 @@
+{
+  "defaultLocale": "zh",
+  "root": {
+    "kind": "box",
+    "id": "root",
+    "style": {"padding": 22, "direction": "column", "crossAlign": "start"},
+    "children": [
+      {
+        "kind": "box",
+        "id": "controls",
+        "paint": {"fill": "#15222BE5", "radius": 7},
+        "style": {"padding": 13, "direction": "column", "gap": 5},
+        "children": [
+          {"kind": "text", "id": "keys", "text": "W/S 翻滚  A/D 转向  F 换形  C 回正  V 全景  R 重开", "textSize": 15, "textColor": "#F1F1E9"},
+          {
+            "kind": "box", "id": "inventory", "style": {"direction":"row","gap":8},
+            "children": [
+              {"kind": "text", "id": "key label", "text": "钥匙", "textSize": 16, "textColor":"#FAC286"},
+              {"kind": "text", "id": "key", "text": "0", "textSize": 16, "textColor":"#FAC286"},
+              {"kind": "text", "id": "relic label", "text": "遗物", "textSize": 16, "textColor":"#B8F3D3"},
+              {"kind": "text", "id": "count", "text": "0", "textSize": 16, "textColor":"#B8F3D3"},
+              {"kind": "text", "id": "total separator", "text": "/", "textSize": 16, "textColor":"#B8F3D3"},
+              {"kind": "text", "id": "total", "text": "5", "textSize": 16, "textColor":"#B8F3D3"}
+            ]
+          },
+          {
+            "kind":"box", "id":"aim", "style":{"direction":"row","gap":7},
+            "children": [
+              {"kind":"text","id":"aim keys","text":"Q 降低  E 升高  空格发射  仰角","textSize":16,"textColor":"#F1F1E9"},
+              {"kind":"text","id":"angle","text":"48","textSize":16,"textColor":"#FAC286"}
+            ]
+          },
+          {"kind":"text","id":"complete","text":"关卡完成","textSize":20,"textColor":"#B8F3D3"},
+          {"kind":"text","id":"next","text":"E 下一关","textSize":16,"textColor":"#B8F3D3"}
+        ]
+      }
+    ]
+  },
+  "bindings": [
+    {"node":"key","property":"text","source":"luau","entity":"Unity progress","key":"4"},
+    {"node":"count","property":"text","source":"luau","entity":"Unity relics","key":"1"},
+    {"node":"relic label","property":"shown","source":"luau","entity":"Unity relics","key":"2"},
+    {"node":"count","property":"shown","source":"luau","entity":"Unity relics","key":"2"},
+    {"node":"total separator","property":"shown","source":"luau","entity":"Unity relics","key":"2"},
+    {"node":"total","property":"text","source":"luau","entity":"Unity relics","key":"2"},
+    {"node":"total","property":"shown","source":"luau","entity":"Unity relics","key":"2"},
+    {"node":"aim","property":"shown","source":"luau","entity":"Unity view","key":"1"},
+    {"node":"angle","property":"text","source":"luau","entity":"Unity view","key":"2"},
+    {"node":"complete","property":"shown","source":"luau","entity":"Unity progress","key":"8"},
+    {"node":"next","property":"shown","source":"luau","entity":"Unity view","key":"3"}
+  ],
+  "locales": {"zh": {}}
+}

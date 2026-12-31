@@ -10,12 +10,20 @@ from pathlib import Path
 import shutil
 import struct
 import uuid
+import zlib
 
 AXES = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
 TILE_METERS = 2.2
 SURFACE_TILE_METERS = {"brine": 11.0, "iron": 2.6}
 SPHERE = "6f8ff703-ea5e-496f-9471-67200f3dd5ab"
 CUBE = "9048cc54-320a-4cd7-ab46-fd3c5ee2dc9b"
+FOOTBALL = "ae884d96-b5d9-425a-9d72-d6adc5e80510"
+POLYHEDRA = {
+    "tetrahedron": ("ae884d96-b5d9-425a-9d72-d6adc5e80511", "amber", .47),
+    "octahedron": ("ae884d96-b5d9-425a-9d72-d6adc5e80512", "aqua", .52),
+    "dodecahedron": ("ae884d96-b5d9-425a-9d72-d6adc5e80513", "salt", .59),
+    "icosahedron": ("ae884d96-b5d9-425a-9d72-d6adc5e80514", "enamel", .55),
+}
 
 
 def add(a, b):
@@ -55,6 +63,30 @@ def subtract(rect, covered):
     strips = [(a, b, left, d), (right, b, c, d),
               (left, b, right, bottom), (left, top, right, d)]
     return [(l, b, r, t) for l, b, r, t in strips if r - l > 1e-7 and t - b > 1e-7]
+
+
+def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def unit(v):
+    return mul(v, 1 / math.sqrt(dot(v, v)))
+
+
+def solid_points(name, radius):
+    phi = (1 + math.sqrt(5)) / 2
+    signs = tuple(itertools.product((-1, 1), repeat=3))
+    if name == "tetrahedron":
+        vertices = [v for v in signs if math.prod(v) == 1]
+    elif name == "octahedron":
+        vertices = [mul(axis, sign) for axis in AXES for sign in (-1, 1)]
+    else:
+        a, b = (1 / phi, phi) if name == "dodecahedron" else (1, phi)
+        vertices = [v for x, y in itertools.product((-1, 1), repeat=2)
+                    for v in ((0, x * a, y * b), (x * a, y * b, 0), (y * b, 0, x * a))]
+        if name == "dodecahedron":
+            vertices += signs
+    return [mul(unit(v), radius) for v in vertices]
 
 
 class Mesh:
@@ -105,14 +137,42 @@ class Mesh:
                 self.quad(corners, normal, [(x * tile_u / tile_meters, y * tile_v / tile_meters)
                                             for x, y in uv])
 
-    def sphere(self):
+    def convex_solid(self, points):
+        faces = {}
+        for a, b, c in itertools.combinations(points, 3):
+            normal = cross(add(b, mul(a, -1)), add(c, mul(a, -1)))
+            if dot(normal, normal) < 1e-10:
+                continue
+            normal = unit(normal)
+            if dot(normal, a) < 0:
+                normal = mul(normal, -1)
+            d = dot(normal, a)
+            if any(dot(normal, p) > d + 1e-7 for p in points):
+                continue
+            face = tuple(i for i, p in enumerate(points) if abs(dot(normal, p) - d) < 1e-7)
+            faces.setdefault(face, normal)
+
+        for face, normal in sorted(faces.items()):
+            vertices = [points[i] for i in face]
+            center = tuple(sum(p[i] for p in vertices) / len(vertices) for i in range(3))
+            u = unit(add(vertices[0], mul(center, -1)))
+            v = cross(normal, u)
+            vertices.sort(key=lambda p: math.atan2(dot(p, v), dot(p, u)))
+            first = len(self.positions)
+            self.positions.extend(vertices)
+            self.normals.extend([normal] * len(vertices))
+            self.uvs.extend((dot(p, u) / TILE_METERS, dot(p, v) / TILE_METERS) for p in vertices)
+            for i in range(1, len(vertices) - 1):
+                self.indices.extend((first, first + i, first + i + 1))
+
+    def sphere(self, radius=.5):
         rings, segments = 12, 24
         for ring in range(rings + 1):
             tilt = math.pi * ring / rings
             for segment in range(segments + 1):
                 phase = math.tau * segment / segments
                 n = math.sin(tilt) * math.cos(phase), math.cos(tilt), math.sin(tilt) * math.sin(phase)
-                self.positions.append(mul(n, .5))
+                self.positions.append(mul(n, radius))
                 self.normals.append(n)
                 self.uvs.append((segment / segments, ring / rings))
         for ring in range(rings):
@@ -129,7 +189,30 @@ def guid(name):
     return str(uuid.uuid5(uuid.NAMESPACE_URL, "dev.balanceball/render-mesh/" + name))
 
 
-def write_glb(path, mesh, textures, material):
+def football_panels():
+    """Ink panels at the twelve icosahedral directions on an ivory ball."""
+    width, height = 256, 128
+    phi = (1 + math.sqrt(5)) / 2
+    scale = math.hypot(1, phi)
+    centers = [tuple(value / scale for value in direction) for a, b in itertools.product((-1, 1), repeat=2)
+               for direction in ((0, a, b * phi), (a, b * phi, 0), (b * phi, 0, a))]
+    rows = bytearray()
+    for y in range(height):
+        tilt = math.pi * (y + .5) / height
+        rows.append(0)
+        for x in range(width):
+            phase = math.tau * (x + .5) / width
+            normal = math.sin(tilt) * math.cos(phase), math.cos(tilt), math.sin(tilt) * math.sin(phase)
+            panel = max(sum(a * b for a, b in zip(normal, center)) for center in centers)
+            rows.extend((27, 33, 43) if panel > .944 else (235, 229, 205))
+    def chunk(name, data):
+        return (struct.pack(">I", len(data)) + name + data
+                + struct.pack(">I", zlib.crc32(name + data)))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def write_glb(path, mesh, textures, material, color_override=None, convex=False):
     binary = bytearray()
     views = []
     accessors = []
@@ -161,7 +244,8 @@ def write_glb(path, mesh, textures, material):
                   "NORMAL": vectors(mesh.normals, "VEC3"),
                   "TEXCOORD_0": vectors(mesh.uvs, "VEC2")}
     indices = accessor(mesh.indices, len(mesh.indices), "SCALAR", 5125, "I", 34963)
-    images = [{"bufferView": buffer((textures / f"{material}-{channel}.png").read_bytes()),
+    images = [{"bufferView": buffer(color_override if channel == "color" and color_override else
+                          (textures / f"{material}-{channel}.png").read_bytes()),
                "mimeType": "image/png"} for channel in ("color", "normal", "surface")]
     pbr = {"baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 2}}
     shader = {"pbrMetallicRoughness": pbr, "normalTexture": {"index": 1, "scale": .78}}
@@ -182,7 +266,10 @@ def write_glb(path, mesh, textures, material):
                      + struct.pack("<I4s", len(chunk_json), b"JSON") + chunk_json
                      + struct.pack("<I4s", len(binary), b"BIN\0") + binary)
     id = guid(path.stem)
-    path.with_suffix(".glb.meta.json").write_text(json.dumps({"guid": id}) + "\n")
+    meta = {"guid": id}
+    if convex:
+        meta["collision"] = {"mode": "hull"}
+    path.with_suffix(".glb.meta.json").write_text(json.dumps(meta) + "\n")
     return id
 
 
@@ -198,10 +285,17 @@ def stage(source, dest, textures):
     sphere.sphere()
     cube = Mesh()
     cube.box((0, 0, 0), (1, 1, 1))
+    football = Mesh()
+    football.sphere(.47)
     forms = {
         SPHERE: write_glb(out / "textured-roller.glb", sphere, textures, "enamel"),
         CUBE: write_glb(out / "textured-cube.glb", cube, textures, "copper"),
+        FOOTBALL: write_glb(out / "textured-football.glb", football, textures, "enamel", football_panels()),
     }
+    for shape, (asset, material, radius) in POLYHEDRA.items():
+        mesh = Mesh()
+        mesh.convex_solid(solid_points(shape, radius))
+        forms[asset] = write_glb(out / f"form-{shape}.glb", mesh, textures, material, convex=True)
     instances = {}
     for name, folder in (("level1", "campaign"), ("level2", "campaign"), ("level3", "level3")):
         path = dest / folder / f"{name}.scene.json"
@@ -221,7 +315,10 @@ def stage(source, dest, textures):
             transform = parts["Transform"]
             size = tuple(transform.get("scale", (1, 1, 1)))
             movable = parts.get("RigidBody", {}).get("motion") == "Kinematic"
-            movable |= "gate" in parts["Name"]["value"] and parts.get("RigidBody") is not None
+            name_of_entity = parts["Name"]["value"]
+            movable |= "gate" in name_of_entity and parts.get("RigidBody") is not None
+            movable |= name_of_entity.startswith("aim marker ")
+            movable |= name_of_entity == "tower key"
             if movable:
                 key = material, size
                 if key not in instances:

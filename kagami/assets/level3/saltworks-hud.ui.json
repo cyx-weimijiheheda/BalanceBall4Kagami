@@ -116,16 +116,26 @@
           {
             "kind": "text",
             "id": "hint",
-            "text": "W/S 翻滚   A/D 转向   F 换形   E 操作   Space 发射   Shift 刹车   V 全景   R 重开   Esc 菜单",
+            "text": "W/S 翻滚  A/D 转向  F 换形  C 回正  Shift 刹车  V 全景",
             "textSize": 15,
             "textColor": "#ECF4EB"
           },
           {
             "kind": "text",
             "id": "level 3 route",
-            "text": "盐场信标 · 继电器、压力开关、弹射平台与信标",
+            "text": "盐场信标 · 越过钢丝，去东侧迷宫取井门钥匙",
             "textSize": 15,
             "textColor": "#ACD9DB"
+          },
+          {
+            "kind": "box",
+            "id": "relic panel",
+            "style": {"direction": "row", "gap": 5},
+            "children": [
+              {"kind": "text", "id": "relic label", "text": "遗物", "textSize": 16, "textColor": "#B8F3D3"},
+              {"kind": "text", "id": "relic count", "text": "0", "textSize": 16, "textColor": "#B8F3D3"},
+              {"kind": "text", "id": "relic total", "text": "/ 5", "textSize": 16, "textColor": "#B8F3D3"}
+            ]
           },
           {
             "kind": "text",
@@ -137,14 +147,14 @@
           {
             "kind": "text",
             "id": "level 1 route",
-            "text": "赤岩渡口 · 在橙色继电器按 E，沿石桥到达出口",
+            "text": "赤岩渡口 · 方体开闸，四面体过桥，足球越谷",
             "textSize": 15,
             "textColor": "#A9DDD7"
           },
           {
             "kind": "text",
             "id": "level 2 route",
-            "text": "潮汐泵站 · 多面体可在两个青色平台弹射过沟",
+            "text": "潮汐泵站 · 十二面体压下峰顶印章，上层低抛过梁",
             "textSize": 15,
             "textColor": "#A9DDD7"
           },
@@ -154,6 +164,142 @@
             "text": "按 E 进入下一关",
             "textSize": 16,
             "textColor": "#FFCC80"
+          },
+          {
+            "kind": "text",
+            "id": "roller form",
+            "text": "当前形态 · 多面体",
+            "textSize": 16,
+            "textColor": "#ECF4EB"
+          },
+          {
+            "kind": "text",
+            "id": "cube form",
+            "text": "当前形态 · 立方体",
+            "textSize": 16,
+            "textColor": "#ECF4EB"
+          },
+          {
+            "kind": "text",
+            "id": "football form",
+            "text": "当前形态 · 足球",
+            "textSize": 16,
+            "textColor": "#ECF4EB"
+          },
+          {
+            "kind": "text",
+            "id": "roller station",
+            "text": "蓝色转换站 · F 换回多面体",
+            "textSize": 16,
+            "textColor": "#FFCC80"
+          },
+          {
+            "kind": "text",
+            "id": "cube station",
+            "text": "橙色转换站 · F 换成立方体",
+            "textSize": 16,
+            "textColor": "#FFCC80"
+          },
+          {
+            "kind": "text",
+            "id": "football station",
+            "text": "青色转换站 · F 换成足球",
+            "textSize": 16,
+            "textColor": "#FFCC80"
+          },
+          {
+            "kind": "text",
+            "id": "permit hint",
+            "text": "发射台上锁 · 先完成场内的解锁目标",
+            "textSize": 16,
+            "textColor": "#FFCC80"
+          },
+          {
+            "kind": "box",
+            "id": "aim panel",
+            "style": {
+              "direction": "row",
+              "gap": 9
+            },
+            "children": [
+              {
+                "kind": "text",
+                "id": "aim controls",
+                "text": "Q 降低 / E 升高 · Space 发射 · 仰角",
+                "textSize": 16,
+                "textColor": "#B8F3D3"
+              },
+              {
+                "kind": "text",
+                "id": "angle",
+                "text": "48",
+                "textSize": 16,
+                "textColor": "#FFCC80"
+              },
+              {
+                "kind": "text",
+                "id": "degrees",
+                "text": "°",
+                "textSize": 16,
+                "textColor": "#B8F3D3"
+              }
+            ]
+          },
+          {
+            "kind": "text",
+            "id": "hull 1 current",
+            "text": "形态 · 正四面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
+          },
+          {
+            "kind": "text",
+            "id": "hull 1 nearby",
+            "text": "转换站 · 按 F 切换正四面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
+          },
+          {
+            "kind": "text",
+            "id": "hull 2 current",
+            "text": "形态 · 正八面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
+          },
+          {
+            "kind": "text",
+            "id": "hull 2 nearby",
+            "text": "转换站 · 按 F 切换正八面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
+          },
+          {
+            "kind": "text",
+            "id": "hull 3 current",
+            "text": "形态 · 正十二面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
+          },
+          {
+            "kind": "text",
+            "id": "hull 3 nearby",
+            "text": "转换站 · 按 F 切换正十二面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
+          },
+          {
+            "kind": "text",
+            "id": "hull 4 current",
+            "text": "形态 · 正二十面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
+          },
+          {
+            "kind": "text",
+            "id": "hull 4 nearby",
+            "text": "转换站 · 按 F 切换正二十面体",
+            "textSize": 16,
+            "textColor": "#FFCD86"
           }
         ]
       }
@@ -203,6 +349,20 @@
       "key": "3"
     },
     {
+      "node": "relic panel",
+      "property": "shown",
+      "source": "luau",
+      "entity": "guide",
+      "key": "4"
+    },
+    {
+      "node": "relic count",
+      "property": "text",
+      "source": "luau",
+      "entity": "relic register",
+      "key": "1"
+    },
+    {
       "node": "level 3 route",
       "property": "shown",
       "source": "luau",
@@ -222,6 +382,125 @@
       "source": "luau",
       "entity": "guide",
       "key": "5"
+    },
+    {
+      "node": "roller form",
+      "property": "shown",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "1"
+    },
+    {
+      "node": "cube form",
+      "property": "shown",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "2"
+    },
+    {
+      "node": "football form",
+      "property": "shown",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "3"
+    },
+    {
+      "node": "roller station",
+      "property": "shown",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "5"
+    },
+    {
+      "node": "cube station",
+      "property": "shown",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "6"
+    },
+    {
+      "node": "football station",
+      "property": "shown",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "7"
+    },
+    {
+      "node": "permit hint",
+      "property": "shown",
+      "source": "luau",
+      "entity": "guide",
+      "key": "8"
+    },
+    {
+      "node": "aim panel",
+      "property": "shown",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "4"
+    },
+    {
+      "node": "angle",
+      "property": "text",
+      "source": "luau",
+      "entity": "form hud",
+      "key": "8"
+    },
+    {
+      "node": "hull 1 current",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "1"
+    },
+    {
+      "node": "hull 1 nearby",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "5"
+    },
+    {
+      "node": "hull 2 current",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "2"
+    },
+    {
+      "node": "hull 2 nearby",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "6"
+    },
+    {
+      "node": "hull 3 current",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "3"
+    },
+    {
+      "node": "hull 3 nearby",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "7"
+    },
+    {
+      "node": "hull 4 current",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "4"
+    },
+    {
+      "node": "hull 4 nearby",
+      "property": "shown",
+      "source": "luau",
+      "entity": "hull hud",
+      "key": "8"
     }
   ],
   "locales": {

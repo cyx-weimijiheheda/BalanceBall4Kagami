@@ -5,10 +5,15 @@
 #include <kagami/runtime/world.hpp>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <fstream>
 #include <numbers>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -36,14 +41,18 @@ T check(kagami::Result<T> result) {
     return std::move(*result);
 }
 
-Entity rollerIn(const kagami::runtime::Registry& scene) {
+Entity namedEntity(const kagami::runtime::Registry& scene, std::string_view value) {
     for (const Entity entity : scene.entities()) {
         const auto* name = scene.get<Name>(entity);
-        if (name != nullptr && kagami::runtime::textOf(name->value) == "roller") {
+        if (name != nullptr && kagami::runtime::textOf(name->value) == value) {
             return entity;
         }
     }
-    fail("The experiment has no roller");
+    fail(value);
+}
+
+Entity rollerIn(const kagami::runtime::Registry& scene) {
+    return namedEntity(scene, "roller");
 }
 
 class Run {
@@ -80,6 +89,36 @@ public:
 
     [[nodiscard]] double state(std::size_t slot) const {
         return world_.registry().get<ScriptState>(roller_)->values.at(slot);
+    }
+
+    [[nodiscard]] double objective() const {
+        return world_.registry()
+            .get<ScriptState>(namedEntity(world_.registry(), "guide"))
+            ->values[6];
+    }
+
+    [[nodiscard]] double relicCount() const {
+        return world_.registry()
+            .get<ScriptState>(namedEntity(world_.registry(), "relic register"))
+            ->values[0];
+    }
+
+    [[nodiscard]] const kagami::runtime::CameraRig& camera() const {
+        return *world_.registry().get<kagami::runtime::CameraRig>(
+            namedEntity(world_.registry(), "camera"));
+    }
+
+    [[nodiscard]] double entityState(std::string_view name, std::size_t slot) const {
+        return world_.registry()
+            .get<ScriptState>(namedEntity(world_.registry(), name))
+            ->values.at(slot);
+    }
+
+    [[nodiscard]] bool unityOverviewActive() const {
+        return world_.registry()
+                   .get<kagami::runtime::VirtualCamera>(
+                       namedEntity(world_.registry(), "Unity overview"))
+                   ->active != 0;
     }
 
     [[nodiscard]] bool requestsRestart() const { return world_.levelRequest().has_value(); }
@@ -228,155 +267,660 @@ void verifySlope(kagami::runtime::Registry scene, SimulationLibrary& library, bo
         fail("The roller did not reach the summit within the simulation limit");
     }
 }
-void verifyCourse(const kagami::runtime::Registry& scene, SimulationLibrary& library, bool second) {
+struct Stop {
+    double z;
+    int form = -1;
+    std::uint64_t operation = 0;
+    double x = 0;
+};
+
+constexpr Stop kLevel1[]{{-18, 1, 4}, {-23.5, 3}, {-82, 2, 8}, {-101, 0, 0, 4.4}};
+constexpr Stop kLevel2[]{{-22, 1, 4}, {-44, 2, 8},  {-69, 2, 8},
+                         {-86, 5},    {-128, 2, 8}, {-143, 4, 0, -5}};
+ActionState steerTo(const Run& run, double targetX, double targetZ) {
+    const auto& position = run.transform().position;
+    const double dx = position.x - targetX;
+    const double dz = position.z - targetZ;
+    const double range = std::hypot(dx, dz);
+    const double error = std::remainder(std::atan2(dx, dz) - run.heading(), 2 * std::numbers::pi);
+    ActionState input;
+    input.axes[1] = static_cast<float>(std::clamp(-error * 7, -1.0, 1.0));
+    if (std::abs(error) > .22 || range < .84) {
+        input.held = 32;
+    } else {
+        input.axes[0] = static_cast<float>(std::clamp(range * .30, .40, .84));
+    }
+    return input;
+}
+
+constexpr std::array kFilterPath{
+    std::array{24.25, -90.75},  std::array{24.25, -98.25},  std::array{31.75, -98.25},
+    std::array{31.75, -105.75}, std::array{39.25, -105.75}, std::array{39.25, -113.25},
+    std::array{46.75, -113.25}, std::array{46.75, -105.75}, std::array{54.25, -105.75},
+    std::array{54.25, -120.0},  std::array{62.5, -120.0},   std::array{62.5, -126.0},
+    std::array{17.75, -126.0},  std::array{17.75, -101.2},  std::array{1.0, -101.2},
+};
+constexpr Stop kLevel3[]{{-33, -1, 4}, {-64, 1, 4},  {-83, 2, 8},     {-96, 6},
+                         {-122, 2, 8}, {-176, 2, 8}, {-191, 4, 0, 6}, {-198.8, 2, 0, 2.3}};
+
+void verifyCourse(const kagami::runtime::Registry& scene, SimulationLibrary& library, int level,
+                  std::span<const Stop> stops) {
     Run run(scene, library);
     std::uint64_t lastButtons = 0;
-    const double gate = second ? -22.0 : -18.0;
-    for (int tick = 0; tick < 60 * 105; ++tick) {
+    unsigned forms = 0;
+    std::size_t launches = 0;
+    std::size_t mazePoint = 0;
+    for (int tick = 0; tick < 60 * 325; ++tick) {
         const auto [x, y, z] = run.transform().position;
-        const int stage = static_cast<int>(run.state(3));
+        const auto stage = static_cast<std::size_t>(run.state(3));
+        const auto form = static_cast<unsigned>(run.state(1));
+        forms |= 1U << form;
         if (run.state(5) != 0) {
-            if (run.state(4) != 0) {
-                fail("The continuous course respawned before completing");
+            unsigned expectedForms = 1U;
+            for (const Stop& stop : stops) {
+                if (stop.form >= 0) {
+                    expectedForms |= 1U << static_cast<unsigned>(stop.form);
+                }
+            }
+            if (run.state(4) != 0 || forms != expectedForms || launches == 0) {
+                std::cerr << "Forms " << forms << ", launches " << launches << ", falls "
+                          << run.state(4) << '\n';
+                fail("The route must use its designated forms and complete without falling");
             }
             run.verifyReplay();
-            run.tick({.held = 4, .pressed = 4});
-            const auto next = kagami::parseGuid(second ? "cc217505-cbae-4aaf-875a-52097cc4cc86"
-                                                       : "ae884d96-b5d9-425a-9d72-d6adc5e80002");
-            if (!run.requests(*next)) {
-                fail("The finish did not request its next chapter");
+            if (level != 3) {
+                run.tick({.held = 4, .pressed = 4});
+                const auto next =
+                    kagami::parseGuid(level == 2 ? "cc217505-cbae-4aaf-875a-52097cc4cc86"
+                                                 : "ae884d96-b5d9-425a-9d72-d6adc5e80002");
+                if (!run.requests(*next)) {
+                    fail("The finish did not request its next chapter");
+                }
+            } else {
+                run.tick({.held = 2, .pressed = 2});
+                if (!run.requestsRestart()) {
+                    fail("Restart did not request a fresh Saltworks scene");
+                }
             }
-            std::cout << "Level " << (second ? 2 : 1) << " completed in " << tick
-                      << " ticks without a fall; journal replay and next level passed\n";
+            std::cout << "Level " << level << " completed in " << tick << " ticks with " << launches
+                      << " launches using " << std::popcount(forms)
+                      << " forms; journal replay passed\n";
             return;
         }
+
         ActionState input;
         if (tick >= 30) {
             input.axes[0] = 1;
-            const double desired = std::clamp(x * .27, -.42, .42);
+            double targetX = 0;
+            if (stage < stops.size() && z < stops[stage].z + 16) {
+                targetX = stops[stage].x;
+            }
+            // Follow one side of the district's central structure before rejoining at the turf.
+            constexpr std::array forks{
+                std::array{-63.0, -72.5, -2.55},
+                std::array{-110.0, -121.0, 3.6},
+                std::array{-158.0, -168.7, -3.8},
+            };
+            const auto& fork = forks.at(static_cast<std::size_t>(level - 1));
+            if (z < fork[0] && z > fork[1]) {
+                targetX = fork[2];
+            }
+            if (level == 2 && stage == 5 && z > -137) {
+                targetX = 0;
+            }
+            const bool tower = level == 3 && stage == 4;
+            const bool sideCourt =
+                ((level == 1 && stage == 3) || (level == 3 && stage == 6)) && form == 2;
+            const bool lowerBasin = level == 3 && stage == 5 && z < -157;
+            const bool turfApproach = lowerBasin && z < fork[1] && std::abs(x) > 1.25;
+            const bool goalApproach = level == 3 && stage == 7;
+            const double maxHeading = sideCourt || turfApproach || goalApproach ? 1.12 : .49;
+            const double desired = std::clamp((x - targetX) * .27, -maxHeading, maxHeading);
             const double error = std::remainder(desired - run.heading(), 2 * std::numbers::pi);
             input.axes[1] = static_cast<float>(std::clamp(-error * 6, -1.0, 1.0));
-            if (tick % 2 == 0) {
-                if (stage == 0 && z < gate + 1.7 && z > gate - 2.5) {
-                    input.held = 4;
-                } else if (second && ((stage == 1 && z < -44.15 && z > -45.9) ||
-                                      (stage == 3 && z < -69.2 && z > -70.9))) {
-                    input.held = 8;
+            if (stage < stops.size() && tick % 2 == 0 && run.state(7) == 0) {
+                const Stop& stop = stops[stage];
+                if (z < stop.z + 1.55 && z > stop.z - 2.1 && std::abs(x - stop.x) < 1.65) {
+                    if (stop.form >= 0 && form != static_cast<unsigned>(stop.form)) {
+                        input.held = 1;
+                    } else {
+                        input.held = stop.operation;
+                    }
                 }
             }
+            if (tower && run.state(7) == 0 && run.objective() != 0 && z < -120.35 && z > -123.4 &&
+                std::abs(x) < 1.75 && form == 2) {
+                const double heading = std::remainder(run.heading(), 2 * std::numbers::pi);
+                input.axes[1] = static_cast<float>(std::clamp(heading * 6, -1.0, 1.0));
+                input.held = 32;
+                if (run.state(6) < 78) {
+                    input.axes[2] = 1;
+                } else if (std::abs(heading) < .02 && tick % 2 == 0) {
+                    input.held |= 8;
+                }
+            }
+            if ((sideCourt || lowerBasin || goalApproach) && input.held == 0 &&
+                std::abs(error) > .25) {
+                input.held = 32;
+            }
+        }
+        if (level == 3 && stage == 4 && mazePoint < kFilterPath.size()) {
+            auto [targetX, targetZ] = kFilterPath[mazePoint];
+            const double range = std::hypot(x - targetX, z - targetZ);
+            if (range < .87 && (targetX != 62.5 || targetZ != -120 || run.objective() != 0)) {
+                ++mazePoint;
+            }
+            input = steerTo(run, targetX, targetZ);
+        }
+        if (((level == 1 && stage == 2) || (level == 3 && stage == 5)) && form == 2 &&
+            run.state(7) == 0 && std::abs(z - stops[stage].z) < 1.69 && std::abs(x) < 1.8) {
+            const auto heading = std::remainder(run.heading(), 2 * std::numbers::pi);
+            input.axes[1] = static_cast<float>(std::clamp(heading * 6, -1.0, 1.0));
+            input.held = 32;
+            if (std::abs(heading) <= .05 && tick % 2 == 0) {
+                input.held |= 8;
+            }
+        }
+        if (level == 2 && stage == 4 && form == 2 && run.state(7) == 0 && z < -126.4 &&
+            z > -130.1 && run.state(6) > 26) {
+            input.axes[2] = -1;
+            input.held = 32;
         }
         input.pressed = input.held & ~lastButtons;
         input.released = lastButtons & ~input.held;
         lastButtons = input.held;
+        const bool wasInFlight = run.state(7) != 0;
+        const auto falls = run.state(4);
         run.tick(input);
+        if (run.state(4) != falls) {
+            std::cerr << "Fall at stage " << stage << " (" << x << ", " << y << ", " << z
+                      << "), heading " << run.heading() << '\n';
+        }
+        if (!wasInFlight && run.state(7) != 0) {
+            ++launches;
+            std::cout << "Launch " << launches << " from stage " << stage << " at z " << z
+                      << ", elevation " << run.state(6) << " degrees\n";
+        }
     }
     const auto [x, y, z] = run.transform().position;
-    std::cerr << "Course " << (second ? 2 : 1) << " stopped at stage " << run.state(3) << " (" << x
-              << ", " << y << ", " << z << "), falls " << run.state(4) << '\n';
+    std::cerr << "Course " << level << " stopped at stage " << run.state(3) << " (" << x << ", "
+              << y << ", " << z << "), form " << run.state(1) << ", falls " << run.state(4)
+              << ", maze waypoint " << mazePoint << '\n';
     fail("The complete input route did not reach the course finish");
 }
 
-void verifyLevel3(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
-    Run run(scene, library);
-    int observedStage = 0;
-    std::uint64_t lastButtons = 0;
-    for (int tick = 0; tick < 60 * 95; ++tick) {
-        const int stage = static_cast<int>(run.state(3));
-        const auto [x, y, z] = run.transform().position;
-        if (stage != observedStage) {
-            std::cout << "Saltworks stage " << stage << " at tick " << tick << " (" << x << ", "
-                      << y << ", " << z << ")\n";
-            observedStage = stage;
-        }
-        if (run.state(5) != 0) {
-            if (run.state(4) != 0) {
-                fail("The continuous route respawned before it completed");
-            }
-            run.verifyReplay();
-            run.tick({.held = 2, .pressed = 2});
-            if (!run.requestsRestart()) {
-                fail("Restart did not request a fresh Saltworks scene");
-            }
-            std::cout << "Saltworks completed in " << tick << " ticks with " << run.state(4)
-                      << " falls; journal replay passed\n";
-            return;
-        }
-
-        ActionState input;
-        if (tick >= 30) {
-            input.axes[0] = 1;
-            const double desired = std::clamp(x * 0.27, -0.42, 0.42);
-            const double error = std::remainder(desired - run.heading(), 2 * std::numbers::pi);
-            input.axes[1] = static_cast<float>(std::clamp(-error * 6, -1.0, 1.0));
-            if (tick % 2 == 0) {
-                if ((stage == 0 && z < -31 && z > -35) ||
-                    (stage == 1 && z < -62 && z > -66 && run.state(1) == 1) ||
-                    (stage == 4 && z < -120 && z > -124)) {
-                    input.held = 4;
-                } else if ((stage == 1 && z < -62.3 && run.state(1) == 0) ||
-                           (stage == 2 && z < -81.1 && run.state(1) == 1)) {
-                    input.held = 1;
-                } else if (stage == 2 && z < -83.0 && z > -84.8) {
-                    input.held = 8;
-                }
-            }
-        }
-        input.pressed = input.held & ~lastButtons;
-        input.released = lastButtons & ~input.held;
-        lastButtons = input.held;
-        run.tick(input);
+void verifyFootball(kagami::runtime::Registry scene, SimulationLibrary& library) {
+    const auto actor = rollerIn(scene);
+    ActionState aim;
+    aim.axes[2] = 1;
+    aim.held = 9;
+    aim.pressed = 9;
+    Run outside(scene, library);
+    for (int tick = 0; tick < 30; ++tick) {
+        outside.tick();
     }
-    const auto [x, y, z] = run.transform().position;
-    std::cerr << "Saltworks route stopped at stage " << observedStage << " (" << x << ", " << y
-              << ", " << z << ") with " << run.state(4) << " falls\n";
-    fail("The full Saltworks input route did not reach the collection pad");
+    outside.tick(aim);
+    if (outside.camera().yaw <= 0) {
+        fail("E should orbit the camera clockwise when no launch pad has focus");
+    }
+    outside.tick({.held = 64, .pressed = 64});
+    if (std::abs(outside.camera().yaw) > .001) {
+        fail("C did not reset the orbit angle to the player's heading");
+    }
+    if (outside.state(1) != 0 || outside.state(6) != 48 || outside.state(7) != 0) {
+        fail("Form and launch actions must be scoped to their stations");
+    }
+
+    scene.get<Transform>(actor)->position = {0, 3.76, -82};
+    scene.get<ScriptState>(actor)->values[3] = 2;
+    Run inside(scene, library);
+    for (int tick = 0; tick < 30; ++tick) {
+        inside.tick();
+    }
+    inside.tick({.held = 1, .pressed = 1});
+    aim.held = 0;
+    aim.pressed = 0;
+    for (int tick = 0; tick < 24; ++tick) {
+        inside.tick(aim);
+    }
+    if (inside.shape() != kagami::runtime::ShapeKind::Sphere || inside.state(1) != 2 ||
+        inside.state(6) <= 55) {
+        fail("The football station did not enable the sphere and its elevation "
+             "control");
+    }
+    const auto raised = inside.state(6);
+    aim.axes[2] = -1;
+    for (int tick = 0; tick < 21; ++tick) {
+        inside.tick(aim);
+    }
+    if (inside.state(6) >= raised - 15) {
+        fail("Lowering the football aim did not update elevation");
+    }
+    inside.tick({.held = 8, .pressed = 8});
+    if (inside.state(7) == 0 || inside.transform().position.y <= 3.7) {
+        fail("Space on the marked playing surface did not launch the football");
+    }
+    inside.verifyReplay();
+
+    scene.get<Transform>(actor)->position.x = 2.0;
+    Run rim(scene, library);
+    for (int tick = 0; tick < 30; ++tick) {
+        rim.tick();
+    }
+    rim.tick({.held = 1, .pressed = 1});
+    for (int tick = 0; tick < 30; ++tick) {
+        rim.tick(aim);
+    }
+    rim.tick({.held = 8, .pressed = 8});
+    if (rim.state(1) != 2 || rim.state(6) != 48 || rim.state(7) != 0) {
+        fail("The converter rim must allow changing form outside the marked launch surface");
+    }
+    rim.verifyReplay();
 }
 
-void verifyLevel3Gates(kagami::runtime::Registry scene, SimulationLibrary& library) {
+void verifyLowGantry(kagami::runtime::Registry scene, SimulationLibrary& library) {
     const auto actor = rollerIn(scene);
-    scene.get<Transform>(actor)->position = {0, 4.24, -154};
+    scene.get<Transform>(actor)->position = {0, 6.26, -126.6};
+    scene.get<ScriptState>(actor)->values[3] = 4;
+    scene.get<ScriptState>(namedEntity(scene, "guide"))->values[6] = 1;
+    const auto cross = [&](double elevation) {
+        scene.get<ScriptState>(actor)->values[6] = elevation;
+        Run run(scene, library);
+        for (int tick = 0; tick < 30; ++tick) {
+            run.tick();
+        }
+        run.tick({.held = 1, .pressed = 1});
+        for (int tick = 0; tick < 18; ++tick) {
+            run.tick();
+        }
+        // Entering a new form initializes its aiming angle. Drive the setting with normal input.
+        ActionState aim;
+        aim.axes[2] = -1;
+        for (int tick = 0; tick < static_cast<int>(48 - elevation); ++tick) {
+            run.tick(aim);
+        }
+        run.tick({.held = 8, .pressed = 8});
+        if (run.state(7) == 0) {
+            fail("The gantry trial was unable to launch from the marked pad");
+        }
+        for (int tick = 0; tick < 150; ++tick) {
+            run.tick();
+        }
+        run.verifyReplay();
+        return run.state(3) > 4;
+    };
+    if (cross(48) || !cross(25)) {
+        fail("The low gantry must reject the steep shot and admit the low shot");
+    }
+}
+
+void verifyNorthernMazeRoute(kagami::runtime::Registry scene, SimulationLibrary& library) {
+    const auto actor = rollerIn(scene);
+    scene.get<Transform>(actor)->position = {24.25, 5.6, -90.75};
+    auto& state = scene.get<ScriptState>(actor)->values;
+    state[0] = 1.5 * std::numbers::pi;
+    state[1] = 6;
+    state[3] = 4;
+    auto* body = scene.get<RigidBody>(actor);
+    const auto* icosahedron = scene.get<RigidBody>(namedEntity(scene, "icosahedron-form"));
+    body->collider = icosahedron->collider;
+    body->density = icosahedron->density;
+    body->friction = icosahedron->friction;
+    Run run(scene, library);
+    constexpr std::array path{
+        std::array{39.25, -90.75}, std::array{39.25, -98.25}, std::array{46.75, -98.25},
+        std::array{46.75, -90.75}, std::array{48.8, -92.0},   std::array{62.5, -92.0},
+        std::array{62.5, -98.25},  std::array{54.25, -98.25}, std::array{54.25, -120.0},
+        std::array{62.5, -120.0},
+    };
+    std::size_t step = 0;
+    for (int tick = 0; tick < 8100; ++tick) {
+        if (run.objective() != 0) {
+            std::cout << "Northern furnace route reached the shared key chamber\n";
+            return;
+        }
+        const auto [targetX, targetZ] = path[step];
+        const auto& position = run.transform().position;
+        if (std::hypot(position.x - targetX, position.z - targetZ) < .87 &&
+            step + 1 < path.size()) {
+            ++step;
+        }
+        run.tick(steerTo(run, targetX, targetZ));
+    }
+    const auto& position = run.transform().position;
+    std::cerr << "Northern route waypoint " << step << " at " << position.x << ", " << position.z
+              << '\n';
+    fail("Northern furnace route did not reach the shared key chamber");
+}
+
+void verifyUpperArchive(kagami::runtime::Registry scene, SimulationLibrary& library) {
+    const auto actor = rollerIn(scene);
+    scene.get<Transform>(actor)->position = {1.85, 19.31, -131.5};
+    auto& state = scene.get<ScriptState>(actor)->values;
+    state[0] = 1.5 * std::numbers::pi;
+    state[1] = 2;
+    state[3] = 5;
+    auto* body = scene.get<RigidBody>(actor);
+    const auto* football = scene.get<RigidBody>(namedEntity(scene, "football-form"));
+    body->shape = football->shape;
+    body->collider = football->collider;
+    body->radius = football->radius;
+    body->density = football->density;
+    body->friction = football->friction;
+    Run run(scene, library);
+    constexpr std::array waypoints{
+        std::array{28.0, -131.5}, std::array{28.0, -142.0}, std::array{3.5, -142.0},
+        std::array{3.5, -154.0},  std::array{53.5, -154.0}, std::array{53.5, -158.0},
+        std::array{57.3, -158.0}, std::array{57.3, -145.0}, std::array{61.8, -145.0},
+    };
+    std::size_t step = 0;
+    for (int tick = 0; tick < 7200; ++tick) {
+        const auto [x, y, z] = run.transform().position;
+        const auto [targetX, targetZ] = waypoints[step];
+        if (run.relicCount() == 1 && y > 44) {
+            std::cout << "Upper archive relic reached after " << tick << " ticks\n";
+            return;
+        }
+        if (std::hypot(x - targetX, z - targetZ) < .87 && step + 1 < waypoints.size()) {
+            ++step;
+        }
+        run.tick(steerTo(run, targetX, targetZ));
+    }
+    const auto [x, y, z] = run.transform().position;
+    std::cerr << "Upper archive waypoint " << step << " at " << x << ", " << y << ", " << z << '\n';
+    fail("The upper relic was unreachable through the switchbacks");
+}
+
+void verifyLevel3Gate(kagami::runtime::Registry scene, SimulationLibrary& library) {
+    scene.get<Transform>(rollerIn(scene))->position = {0, 4.24, -201};
     Run shortcut(scene, library);
     for (int tick = 0; tick < 30; ++tick) {
         shortcut.tick();
     }
     if (shortcut.state(5) != 0) {
-        fail("The collection pad accepted a run without the required relays");
+        fail("The collection pad accepted a run without the required route");
     }
+}
 
-    scene.get<Transform>(actor)->position = {0, -10, -68};
-    auto& saved = scene.get<ScriptState>(actor)->values;
-    saved[2] = 3;
-    saved[3] = 2;
-    Run retry(scene, library);
-    retry.tick();
-    if (retry.state(3) != 2 || retry.state(4) != 1 ||
-        std::abs(retry.transform().position.z + 64.0) > 0.05) {
-        fail("Falling did not keep relay progress and restore the last checkpoint");
+// Original L001 Floating Courtyard: no pose or progress seeding. The importer must
+// preserve the authored start yaw in the roller Transform, matching Unity Place().
+void verifyUnityCourtyard(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run run(scene, library);
+    constexpr std::array<std::array<double, 2>, 12> waypoints{{
+        {-7.5, 11.5}, {-5.8, 11.5}, {11.5, 11.5}, {23, 11.5}, {23, -11}, {9.3, -10.5},
+        {-6.4, -10.5}, {-8.1, -10.5}, {-16.5, -10.5}, {-19.5, -11.5}, {-19.5, 3.6}, {-15, 3.3}}};
+    std::size_t stage = 0;
+    bool pressed = false;
+    int bridgeWait = 60;
+    for (int tick = 0; tick < 11000; ++tick) {
+        ActionState input;
+        if (stage == 6 && bridgeWait > 0) {
+            input.held = 32;
+            run.tick(input);
+            --bridgeWait;
+            continue;
+        }
+        const auto& pos = run.transform().position;
+        const auto target = waypoints[stage];
+        const double range = std::hypot(pos.x - target[0], pos.z - target[1]);
+        if (stage == 0 && run.entityState("Unity progress", 4) > 0) {
+            ++stage;
+            continue;
+        }
+        if (stage == 7 && range < .8 && run.state(6) == 0) {
+            input.held = 32;
+            if (!pressed) {
+                input.held |= 1;
+                input.pressed = 1;
+            } else {
+                input.released = 1;
+            }
+            pressed = !pressed;
+        } else {
+            if (stage == 7 && run.state(6) == 1) {
+                ++stage;
+                continue;
+            }
+            if (stage > 0 && stage != 7 && range < .8 && stage < waypoints.size() - 1) {
+                ++stage;
+                continue;
+            }
+            const double desired = stage == 0 && pos.x < -22 ? -1.23 :
+                (stage == 0 && pos.x < -12 ? -1.57 : std::atan2(pos.x - target[0], pos.z - target[1]));
+            const double error = std::remainder(desired - run.heading(), 2 * std::numbers::pi);
+            if (std::abs(error) > .06) {
+                input.axes[1] = static_cast<float>(std::clamp(-error * 12, -1., 1.));
+                // The tetrahedron's current Shift impulse is too strong for its mass;
+                // coast while turning it rather than invoking the optional brake.
+                if (std::abs(error) > .4 && stage > 0 && run.state(6) == 0) {
+                    input.held = 32;
+                }
+            } else {
+                input.axes[0] = static_cast<float>(std::clamp(range * .6, .5, 1.));
+            }
+        }
+        run.tick(input);
+        if (run.entityState("Unity attempts", 0) != 0) {
+            fail("Original L001 route fell");
+        }
+        if (run.entityState("Unity progress", 7) != 0) {
+            if (run.state(6) != 1 || run.entityState("Unity progress", 4) != 1 ||
+                run.entityState("Unity progress", 6) != 1) {
+                fail("Original L001 missed plate, form, or passage");
+            }
+            run.verifyReplay();
+            run.tick({.held = 4, .pressed = 4});
+            if (!run.requests(*kagami::parseGuid("3aec1353-1272-5ada-8c26-134d3dde6e0e"))) {
+                fail("Original L001 finish did not request L002");
+            }
+            std::cout << "Original L001 full route clear at tick " << tick
+                      << ", zero falls, journal replay and next level passed\n";
+            return;
+        }
     }
-    retry.verifyReplay();
+    fail("Original L001 route did not finish");
+}
 
-    scene.get<Transform>(actor)->position = {0, 5.54, -83};
-    saved[2] = 4;
-    saved[3] = 3;
-    Run shortLaunch(scene, library);
-    for (int tick = 0; tick < 30; ++tick) {
-        shortLaunch.tick();
+void verifyUnityHighRuins(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run run(scene, library);
+    int ticks = 0;
+    const auto tick = [&](ActionState action = {}) {
+        run.tick(action);
+        ++ticks;
+    };
+    const auto progress = [&](std::size_t slot) {
+        return run.entityState("Unity progress", slot);
+    };
+    // Use full roll on the authored slopes and bridges, braking only for turns/stops.
+    // This follows the normal input route without changing transforms or script state.
+    const auto drive = [&](double x, double z, double radius, int limit = 3000) {
+        for (int step = 0; step < limit; ++step) {
+            const auto position = run.transform().position;
+            const double dx = position.x - x;
+            const double dz = position.z - z;
+            if (std::hypot(dx, dz) < radius) {
+                for (int stop = 0; stop < 24; ++stop) {
+                    tick({.held = 32});
+                }
+                return;
+            }
+            const double error =
+                std::remainder(std::atan2(dx, dz) - run.heading(), 2 * std::numbers::pi);
+            ActionState input;
+            input.axes[1] = static_cast<float>(std::clamp(-error * 5, -1.0, 1.0));
+            if (std::abs(error) < .5) {
+                input.axes[0] = 1;
+            } else {
+                input.held = 32;
+            }
+            tick(input);
+        }
+        std::cerr << "High Ruins route stopped before (" << x << ", " << z << ")\n";
+        fail("The roller did not reach its next High Ruins waypoint");
+    };
+    const auto convert = [&](double expectedForm) {
+        tick({.held = 1, .pressed = 1});
+        tick({.released = 1});
+        for (int settle = 0; settle < 60; ++settle) {
+            tick();
+        }
+        if (run.state(6) != expectedForm) {
+            fail("The High Ruins converter did not select its intended form");
+        }
+    };
+
+    drive(1, 22, .7); // Pressure plate and opened entrance gate.
+    if (progress(4) != 1) {
+        fail("The High Ruins entrance did not record the pressure plate");
     }
-    if (shortLaunch.state(3) != 2 || shortLaunch.state(4) != 0) {
-        fail("Landing on the launch pad did not re-arm it");
+    convert(3); // Dodecahedron ascent.
+    drive(1, -15, 1.1, 4000);
+    if (progress(5) != 1) {
+        fail("The High Ruins summit seal did not activate");
     }
-    shortLaunch.verifyReplay();
+    drive(4, -17, .9);
+    drive(29.8, -17, 1.1); // Pendulum gallery and upper converter.
+    convert(4); // Icosahedron spans both authored gaps.
+    drive(57, -17, 1.1, 4000);
+    if (progress(6) != 1) {
+        fail("The High Ruins far-bank seal did not activate");
+    }
+    drive(57.35, 7, 1.5);
+    for (int settle = 0; settle < 60; ++settle) {
+        tick();
+    }
+    if (progress(7) != 1 || run.entityState("Unity attempts", 0) != 0) {
+        fail("The complete High Ruins route must reach its goal without falling");
+    }
+    tick({.held = 4, .pressed = 4});
+    const auto next = kagami::parseGuid("f662d037-7d1d-59be-8b58-db0565ac90d5");
+    if (!run.requests(*next)) {
+        fail("The High Ruins finish did not request the original Spiral Ruins scene");
+    }
+    run.verifyReplay();
+    std::cout << "Original High Ruins completed in " << ticks - 1
+              << " ticks with no falls; next level request and journal replay passed\n";
+}
+
+// Captured from a complete playthrough using only normal input. Replaying the
+// recorded input from the authored spawn prevents a fixture from hiding missing route segments.
+void verifyUnitySpiralRuins(const kagami::runtime::Registry& scene, SimulationLibrary& library) {
+    Run run(scene, library);
+    std::ifstream input(BALANCEBALL_SPIRAL_REPLAY);
+    std::string version;
+    std::size_t ticks = 0;
+    if (!(input >> version >> ticks) || version != "BALANCEBALL_ROUTE_V1" || ticks != 39766) {
+        fail("Missing or invalid original Spiral Ruins replay");
+    }
+    for (std::size_t done = 0; done < ticks;) {
+        std::size_t repeats = 0;
+        ActionState action;
+        if (!(input >> repeats >> action.held >> action.pressed >> action.released >>
+              action.axes[0] >> action.axes[1] >> action.axes[2]) ||
+            repeats == 0 || repeats > ticks - done) {
+            fail("Invalid Spiral Ruins input record");
+        }
+        for (std::size_t i = 0; i < repeats; ++i) {
+            run.tick(action);
+        }
+        done += repeats;
+    }
+    if (run.entityState("Unity progress", 7) != 1 || run.state(6) != 5 ||
+        run.entityState("Unity route", 1) != 1 || run.entityState("Unity route", 2) != 1 ||
+        run.entityState("Unity route", 3) != 1 || run.entityState("Unity attempts", 0) != 11) {
+        fail("Spiral Ruins replay did not complete the original goal and all required flags");
+    }
+    run.verifyReplay();
+    std::cout << "Original Spiral Ruins completed in " << ticks
+              << " ticks, 11 checkpoint falls; all route flags and journal replay passed\n";
+}
+
+void verifyUnitySpawn(const kagami::runtime::Registry& scene, SimulationLibrary& library,
+                      kagami::Guid sceneGuid) {
+    Run run(scene, library);
+    for (int tick = 0; tick < 90; ++tick) {
+        run.tick();
+    }
+    const auto initial = run.transform().position;
+    for (int tick = 0; tick < 70; ++tick) {
+        ActionState input;
+        input.axes[0] = 1;
+        run.tick(input);
+    }
+    const auto current = run.transform().position;
+    if (std::abs(current.y - initial.y) > 2.0 ||
+        std::hypot(current.x - initial.x, current.z - initial.z) < .6) {
+        std::cerr << "Unity start pose " << initial.x << ", " << initial.y << ", " << initial.z
+                  << "; after input " << current.x << ", " << current.y << ", " << current.z
+                  << '\n';
+        fail("The player could not roll on the original spawn geometry");
+    }
+    ActionState orbit;
+    orbit.axes[2] = 1;
+    for (int tick = 0; tick < 12; ++tick) {
+        run.tick(orbit);
+    }
+    if (run.state(5) < .1) {
+        fail("Q/E did not orbit the original follow camera");
+    }
+    run.tick({.held = 64, .pressed = 64});
+    if (std::abs(run.state(5)) > 1e-4) {
+        fail("C did not recenter the original follow camera");
+    }
+    run.tick({.released = 64});
+    run.tick({.held = 16, .pressed = 16});
+    if (!run.unityOverviewActive()) {
+        fail("V did not activate the Unity overview camera");
+    }
+    run.tick({.released = 16});
+    run.tick({.held = 16, .pressed = 16});
+    if (run.unityOverviewActive()) {
+        fail("V did not return to the Unity follow camera");
+    }
+    run.tick({.released = 16});
+    run.verifyReplay();
+    run.tick({.held = 2, .pressed = 2});
+    if (!run.requests(sceneGuid)) {
+        fail("R did not request a restart of this original level");
+    }
+    std::cout << "Unity authored spawn, collision, camera controls and replay passed\n";
 }
 
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc < 2 || argc > 3) {
-        fail("usage: balanceball_lab_test COOKED_ASSETS [level1|level2|level3]");
+        fail("usage: balanceball_lab_test COOKED_ASSETS "
+             "[level1|level2|level3|unity-0|unity-1|unity-2|unity-0-full|unity-1-full|unity-2-full]");
     }
     auto library = check(SimulationLibrary::open(argv[1]));
     if (argc == 3) {
         const std::string_view choice = argv[2];
+        if (choice == "unity-0-full" || choice == "unity-1-full" || choice == "unity-2-full") {
+            const auto assets = check(kagami::runtime::AssetLibrary::open(argv[1]));
+            const auto* source = assets.manifest().findByName(choice.substr(0, 7));
+            if (source == nullptr) {
+                fail("Missing imported Unity scene");
+            }
+            const auto* scene = check(library.prefab(source->guid));
+            if (choice == "unity-0-full") {
+                verifyUnityCourtyard(*scene, library);
+            } else if (choice == "unity-1-full") {
+                verifyUnityHighRuins(*scene, library);
+            } else {
+                verifyUnitySpiralRuins(*scene, library);
+            }
+            return 0;
+        }
+        if (choice == "unity-0" || choice == "unity-1" || choice == "unity-2") {
+            const auto assets = check(kagami::runtime::AssetLibrary::open(argv[1]));
+            const auto* source = assets.manifest().findByName(choice);
+            if (source == nullptr) {
+                fail("Missing imported Unity scene");
+            }
+            verifyUnitySpawn(*check(library.prefab(source->guid)), library, source->guid);
+            return 0;
+        }
         if (choice == "level1" || choice == "level2") {
             const bool second = choice == "level2";
             const auto level = kagami::parseGuid(second ? "ae884d96-b5d9-425a-9d72-d6adc5e80002"
@@ -386,7 +930,14 @@ int main(int argc, char** argv) {
             if (entry == nullptr || entry->guid != *level) {
                 fail("The selected menu name did not resolve to the intended scene");
             }
-            verifyCourse(*check(library.prefab(*level)), library, second);
+            const auto* scene = check(library.prefab(*level));
+            verifyCourse(*scene, library, second ? 2 : 1,
+                         second ? std::span<const Stop>(kLevel2) : std::span<const Stop>(kLevel1));
+            if (second) {
+                verifyLowGantry(*scene, library);
+            } else {
+                verifyFootball(*scene, library);
+            }
             return 0;
         }
         if (choice != "level3") {
@@ -399,8 +950,10 @@ int main(int argc, char** argv) {
             fail("The Player start name does not resolve to the Saltworks scene");
         }
         const auto* scene = check(library.prefab(*level));
-        verifyLevel3(*scene, library);
-        verifyLevel3Gates(*scene, library);
+        verifyCourse(*scene, library, 3, kLevel3);
+        verifyNorthernMazeRoute(*scene, library);
+        verifyUpperArchive(*scene, library);
+        verifyLevel3Gate(*scene, library);
         return 0;
     }
     const auto sceneId = kagami::parseGuid("9ed1b146-90d8-45f0-aafa-c2e9c70a6cb8");

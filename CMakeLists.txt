@@ -3,13 +3,13 @@ cmake_minimum_required(VERSION 3.30)
 project(BalanceBallLab LANGUAGES CXX)
 
 set(BALANCEBALL_KAGAMI_SOURCE "" CACHE PATH
-    "Optional local Kagami checkout containing the BalanceBall compatibility changes")
+    "Optional local Kagami checkout at the pinned upstream revision")
 find_package(Git REQUIRED)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(KAGAMI_BUILD_TESTS OFF CACHE BOOL "Build Kagami's own tests")
 
+set(kagami_revision 64842ce1f6434ed97d9a58255254a2f482cf037c)
 if(BALANCEBALL_KAGAMI_SOURCE)
-    set(kagami_revision 64ae253b586b34c1869b4ed6ac2605c5d0dc7a07)
     execute_process(
         COMMAND "${GIT_EXECUTABLE}" -C "${BALANCEBALL_KAGAMI_SOURCE}" rev-parse HEAD
         RESULT_VARIABLE kagami_git_status
@@ -18,19 +18,16 @@ if(BALANCEBALL_KAGAMI_SOURCE)
         ERROR_QUIET)
     if(NOT kagami_git_status STREQUAL "0" OR NOT kagami_head STREQUAL kagami_revision)
         message(FATAL_ERROR
-            "Set BALANCEBALL_KAGAMI_SOURCE to Kagami at ${kagami_revision}, or clear it to download and patch Kagami.")
+            "Set BALANCEBALL_KAGAMI_SOURCE to Kagami at ${kagami_revision}, or clear it to download Kagami.")
     endif()
     set(kagami_source_dir "${BALANCEBALL_KAGAMI_SOURCE}")
     add_subdirectory("${kagami_source_dir}" kagami-engine EXCLUDE_FROM_ALL)
 else()
     include(FetchContent)
-    set(kagami_upstream 2b7b06e4dbe2aea7104688ec198b0f0a06ddfadb)
     FetchContent_Declare(balanceball_kagami
-        URL "https://codeload.github.com/carrotciallo/kagami/tar.gz/${kagami_upstream}"
-        URL_HASH SHA256=b148c8491aa85e7eb32d9a755f1012b4bed94146a61200f9df21d3e6cfc3b279
+        URL "https://codeload.github.com/carrotciallo/kagami/tar.gz/${kagami_revision}"
+        URL_HASH SHA256=a8e0e2b33708fa2047e09d5ceaf7f93b77b6e96cb31912be2a7d4ce187b03fe8
         BINARY_DIR "${CMAKE_CURRENT_BINARY_DIR}/kagami-engine"
-        PATCH_COMMAND "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_BINARY_DIR}"
-                      "${GIT_EXECUTABLE}" apply "${CMAKE_CURRENT_SOURCE_DIR}/kagami/engine/airways.patch"
         EXCLUDE_FROM_ALL)
     FetchContent_MakeAvailable(balanceball_kagami)
     set(kagami_source_dir "${balanceball_kagami_SOURCE_DIR}")
@@ -68,10 +65,34 @@ add_custom_target(balanceball_play_campaign
     USES_TERMINAL
     VERBATIM)
 
+# Bake licensed source scenes separately so the existing campaign remains available.
+set(unity_stage "${CMAKE_CURRENT_BINARY_DIR}/unity/textured-sources")
+set(unity_assets "${CMAKE_CURRENT_BINARY_DIR}/unity/assets")
+add_custom_target(balanceball_unity_assets
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/kagami/tools/stage_assets.py"
+            "${lab_source}" "${unity_stage}" "${CMAKE_CURRENT_SOURCE_DIR}/kagami/textures"
+    COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/kagami/tools/stage_unity.py"
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${unity_stage}"
+    COMMAND kagami_cook --source "${unity_stage}" --out "${unity_assets}"
+            --search-path "${kagami_source_dir}/assets/fonts"
+    DEPENDS kagami_cook
+    VERBATIM)
+foreach(unity_level RANGE 1 3)
+    math(EXPR unity_index "${unity_level} - 1")
+    add_custom_target(balanceball_play_unity_level${unity_level}
+        COMMAND kagami_player --game "${CMAKE_CURRENT_BINARY_DIR}/unity/unity-${unity_index}.game.json"
+                --assets "${unity_assets}" --windowed --locale zh
+        DEPENDS balanceball_unity_assets kagami_player
+        USES_TERMINAL
+        VERBATIM)
+endforeach()
+
 enable_testing()
 add_executable(balanceball_lab_test kagami/tests/lab.cpp)
 kagami_configure_target(balanceball_lab_test)
 target_link_libraries(balanceball_lab_test PRIVATE kagami::runtime)
+target_compile_definitions(balanceball_lab_test PRIVATE
+    BALANCEBALL_SPIRAL_REPLAY="${CMAKE_CURRENT_SOURCE_DIR}/kagami/tests/unity-2-replay.txt")
 add_dependencies(balanceball_lab_test balanceball_assets)
 add_dependencies(balanceball balanceball_lab_test)
 add_test(NAME balanceball.lab COMMAND balanceball_lab_test "${lab_assets}")
